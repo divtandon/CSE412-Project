@@ -1,37 +1,42 @@
-# Games Tracker - Phase 03
+# Phase 03: Games Tracker Application
 
-CSE 412, Group 40. Due December 6, 2026 on Canvas.
+A Flask web application that uses the PostgreSQL database from Phase 02.
 
-Flask web app on the Phase 02 PostgreSQL database.
+## Features
 
-- `app/` - app.py, templates, requirements.txt, test_app.py
-- `database/` - gamestracker_dump.sql (whole database) and phase3.sql (changes on top of Phase 02)
-- `report/` - Group40.docx and Group40.pdf (application manual), screenshots
+- Search the catalog by title, genre, company and release year; sort by date, title, critic score, price or discount
+- Game pages with genres, companies, price history, reviews and update announcements
+- Register, log in and delete your own account
+- Watchlist with notes and target prices; shows which games have reached the target
+- One review per user per game, with an average rating
+- Administrators can add, edit and delete games, add price observations and announcements, and remove reviews
+- Insights page with summary queries (genre, company, year, discount, rating)
 
-## Run it
+## Structure
 
-Needs PostgreSQL 18 and Python 3. In PowerShell, from this folder:
+```text
+app/        app.py, templates/, requirements.txt, test_app.py
+database/   gamestracker_dump.sql (full database), phase3.sql (changes on top of Phase 02)
+report/     Application manual (Group40.pdf) and screenshots
+```
+
+## Setup
+
+Requires PostgreSQL 18, Python 3 and Git. Commands are for Windows PowerShell, run from the `Phase-03` folder.
+
+1. Create the database and import the dump:
 
 ```powershell
 $bin = "C:\Program Files\PostgreSQL\18\bin"
 $env:PGCLIENTENCODING = "UTF8"
 $env:PGPASSWORD = "your_postgres_password"
-```
-
-New database:
-
-```powershell
 & "$bin\createdb.exe" -U postgres -h 127.0.0.1 gamestracker_team
 & "$bin\psql.exe" -U postgres -h 127.0.0.1 -d gamestracker_team -v ON_ERROR_STOP=1 -f database\gamestracker_dump.sql
 ```
 
-Or, if you already built gamestracker_team in Phase 02, run only the changes:
+If you already built `gamestracker_team` in Phase 02, run `database\phase3.sql` on it instead of importing the dump.
 
-```powershell
-& "$bin\psql.exe" -U postgres -h 127.0.0.1 -d gamestracker_team -v ON_ERROR_STOP=1 -f database\phase3.sql
-```
-
-Then start the app and open http://127.0.0.1:5000:
+2. Install and run the app:
 
 ```powershell
 cd app
@@ -40,36 +45,26 @@ python -m venv venv
 .\venv\Scripts\python app.py
 ```
 
-`python test_app.py` runs a quick check (it adds a temporary game and user and removes them).
+3. Open http://127.0.0.1:5000
 
-## Logins for testing
+Database settings can be changed with the environment variables `PGDATABASE`, `PGUSER`, `PGPASSWORD`, `PGHOST` and `PGPORT`.
+
+## Test logins
 
 | Role | Email | Password |
 |---|---|---|
-| Admin | shivraj@example.com | demo-pass-1 |
-| Admin | divyanshu@example.com | demo-pass-2 |
+| Administrator | shivraj@example.com | demo-pass-1 |
+| Administrator | divyanshu@example.com | demo-pass-2 |
 | User | ava.chen@example.com | demo-pass-8 |
 | User | noah.brooks@example.com | demo-pass-9 |
 
-## To do before submitting
+## Tests
 
-- Fill in student IDs, roles, percentages and the video link in the report.
-- Record the video (10 min max, everyone talks) and upload it to YouTube.
-- Make the repo public.
-- Export the report as Group40.pdf and commit it.
-- Zip it: `git archive -o ..\Group40.zip HEAD:Phase-03`
+`python test_app.py` (inside `app`, with the database running) checks the main insert, update, delete, permission and constraint cases. It creates a temporary game and user and removes them afterwards.
 
-## Video outline
+## Database changes in phase3.sql
 
-1. Purpose, ER diagrams, tables in pgAdmin
-2. Search, filters, game page, insights
-3. Admin: add a game, edit it, try a critic score of 150
-4. User: watchlist with target price, review, edit the review
-5. Deletes: try deleting the game first (blocked), then remove the watchlist entry, review, price and announcement, then the game
-
-## Limits
-
-- Runs on Flask's development server, no login rate limiting.
-- Connects as the postgres user.
-- Admins cannot edit a game's genres or companies.
-- Catalog price columns use USD only.
+- Salted password hashes for the sample users
+- Unique index on `lower(email)` and three-letter currency checks
+- Views `v_latest_price` and `v_game_rating`
+- Indexes on columns used for joins and filters
