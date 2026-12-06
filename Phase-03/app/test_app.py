@@ -64,6 +64,27 @@ def main():
         assert (f"{percent} games found".encode() in page) if percent else (b"No games" in page)
         assert user.get("/?page=999999", follow_redirects=False).status_code == 302, "past last page"
 
+        # search ignores punctuation, spacing and word order, and suggests titles for typos
+        appid, title = None, None
+        with transaction() as cur:
+            cur.execute("""SELECT steam_appid, title FROM Game
+                           WHERE NOT is_adult AND title ~ '[[:alnum:]][^[:alnum:] ]+[[:alnum:]]'
+                           ORDER BY recommendations DESC NULLS LAST LIMIT 1""")  # e.g. "Counter-Strike 2"
+            appid, title = cur.fetchone().values()
+        plain = re.sub(r"[^0-9a-z]+", "", title.lower())
+        first_card = lambda url: re.search(r'href="/game/(\d+)"', user.get(url).data.decode()
+                                           .split('class="game-grid"', 1)[1]).group(1)
+        assert first_card(f"/?q={plain}") == str(appid), f"{plain!r} should find {title!r} first"
+        words = re.findall(r"[0-9A-Za-z]+", title)
+        assert f'/game/{appid}"' in user.get("/", query_string={"q": " ".join(reversed(words))}).data.decode()
+        assert user.get(f"/api/suggest?q={plain}").get_json()[0]["title"] == title
+        longest = max(words, key=len)
+        if len(longest) >= 6:
+            typo = longest[0] + longest[2] + longest[1] + longest[3:]  # swap two letters
+            page = user.get("/", query_string={"q": typo}).data.decode()
+            assert "Did you mean" in page or f'/game/{appid}"' in page, f"no help for typo {typo!r}"
+        assert user.get("/api/suggest?q=%25").get_json() == []
+
         # administrator: insert, update, constraints
         post(admin, "/login", email="SHIVRAJ@example.com", password="demo-pass-1")
         post(admin, "/admin/game/new", steam_appid=APPID, title="Self Check", critic_score="50")

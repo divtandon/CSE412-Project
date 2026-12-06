@@ -11,7 +11,7 @@ import psycopg2
 import psycopg2.errorcodes
 from psycopg2.extras import RealDictCursor
 from psycopg2.pool import ThreadedConnectionPool
-from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
+from flask import Flask, abort, flash, g, jsonify, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
@@ -29,6 +29,12 @@ DB_CONFIG = dict(
 
 PAGE_SIZE = 25
 SORTS = {  # whitelist: ORDER BY cannot be a query parameter
+    # only offered with a title search: exact title, then titles starting with the search,
+    # then titles with a word starting with it, then the rest; popular games first in each group
+    "relevance": ("Best match", """CASE WHEN g.title_key = search_key(%(q)s) THEN 0
+                    WHEN g.title_key LIKE search_key(%(q)s) || '%%' THEN 1
+                    WHEN g.title_words LIKE '%% ' || search_key(%(first)s) || '%%' THEN 2
+                    ELSE 3 END, g.recommendations DESC NULLS LAST, g.title"""),
     "popular": ("Most popular", "g.recommendations DESC NULLS LAST, g.title"),
     # released games first; upcoming games have planned dates, not release dates
     "newest": ("Newest release", "g.coming_soon, g.release_date DESC NULLS LAST, g.title"),
@@ -110,6 +116,39 @@ def write(sql, params, message, show_sql=True):
 def like(value):
     """ILIKE pattern that matches value literally: % and _ in a search are not wildcards."""
     return "%" + value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+# --- title search ---
+def query_words(q):
+    """Words of a title search that contain a letter or digit (at most 8)."""
+    return [w for w in q.split() if any(ch.isalnum() for ch in w)][:8]
+
+
+def title_matches(words, params):
+    """WHERE conditions, one per word (functions in phase3.sql). A word matches when it appears in
+    the title ignoring case, accents, spaces and punctuation, starting at the beginning of a title
+    word: "repo" finds "R.E.P.O.", "counterstrike" finds "Counter-Strike", but "gta" does not match
+    inside "Metal Slug Tactics". A word also matches the title's initials ("gta" finds
+    "Grand Theft Auto V"). The LIKE uses the trigram index; the regular expression then checks
+    that the match starts a word (" r e p o " allows a space between any two letters)."""
+    conditions = []
+    for i, word in enumerate(words):
+        params[f"w{i}"] = word
+        conditions.append(rf"""((g.title_key LIKE '%%' || search_key(%(w{i})s) || '%%'
+                 AND g.title_words ~ (' ' || regexp_replace(search_key(%(w{i})s), '(.)', '\1 ?', 'g')))
+                OR g.title_initials LIKE search_key(%(w{i})s) || '%%')""")
+    return conditions
+
+
+def similar_titles(cur, q, adult):
+    """'Did you mean' titles for a search with no results, by trigram word similarity (pg_trgm)."""
+    cur.execute("SET LOCAL pg_trgm.word_similarity_threshold = 0.35")
+    return fetch(cur, f"""SELECT g.*, p.currency, p.list_price, p.sale_price, p.discount_pct
+FROM Game g
+LEFT JOIN v_latest_price p ON p.steam_appid = g.steam_appid AND p.currency = 'USD'
+WHERE lower(unaccent(%(q)s)) <%% lower(g.title) {"" if adult else "AND NOT g.is_adult"}
+ORDER BY word_similarity(lower(unaccent(%(q)s)), lower(g.title)) DESC, g.recommendations DESC NULLS LAST
+LIMIT 6""", {"q": q[:100]})
 
 
 # --- form validation ---
@@ -302,25 +341,30 @@ def catalog():
     status = request.args.get("status") if request.args.get("status") in STATUSES else ""
     discounted = request.args.get("discounted") == "1"
     adult = request.args.get("adult") == "1"
-    sort = request.args.get("sort") if request.args.get("sort") in SORTS else "popular"
+    words = query_words(q)
+    sort = request.args.get("sort") if request.args.get("sort") in SORTS else ("relevance" if words else "popular")
+    if sort == "relevance" and not words:
+        sort = "popular"
     page = min(max(request.args.get("page", 1, type=int), 1), 100000)
 
-    where, params = [], []
-    if q:
-        where.append("g.title ILIKE %s")
-        params.append(like(q))
+    where, params = [], {"q": q, "first": words[0] if words else ""}
+    if words:
+        where += title_matches(words, params)
+    elif q:  # nothing but punctuation, e.g. "%": match it literally
+        where.append("g.title ILIKE %(q_like)s")
+        params["q_like"] = like(q)
     if genre is not None:
         where.append("""EXISTS (SELECT 1 FROM GameGenre gg
-                        WHERE gg.steam_appid = g.steam_appid AND gg.genre_id = %s)""")
-        params.append(genre)
+                        WHERE gg.steam_appid = g.steam_appid AND gg.genre_id = %(genre)s)""")
+        params["genre"] = genre
     if company:
         where.append("""EXISTS (SELECT 1 FROM GameCompany gc
                         JOIN Company c ON c.company_id = gc.company_id
-                        WHERE gc.steam_appid = g.steam_appid AND c.name ILIKE %s)""")
-        params.append(like(company))
+                        WHERE gc.steam_appid = g.steam_appid AND c.name ILIKE %(company)s)""")
+        params["company"] = like(company)
     if year is not None and 1950 <= year <= 2100:
-        where.append("g.release_date >= make_date(%s, 1, 1) AND g.release_date < make_date(%s, 1, 1)")
-        params += [year, year + 1]
+        where.append("g.release_date >= make_date(%(year)s, 1, 1) AND g.release_date < make_date(%(year)s + 1, 1, 1)")
+        params["year"] = year
     if status:
         where.append(STATUSES[status])
     if discounted:
@@ -338,14 +382,16 @@ LEFT JOIN (SELECT DISTINCT ON (steam_appid) * FROM v_latest_price
 LEFT JOIN v_game_rating r ON r.steam_appid = g.steam_appid
 {"WHERE " + " AND ".join(where) if where else ""}
 ORDER BY {SORTS[sort][1]}
-LIMIT {PAGE_SIZE} OFFSET %s"""
-    params.append((page - 1) * PAGE_SIZE)
+LIMIT {PAGE_SIZE} OFFSET %(offset)s"""
+    params["offset"] = (page - 1) * PAGE_SIZE
     filters = {k: v for k, v in request.args.items() if k != "page" and v != ""}
-    spotlight = []
+    spotlight, suggestions = [], []
 
     with transaction() as cur:
         games = fetch(cur, sql, params)
         sent = cur.query.decode()
+        if q and not games and page == 1:
+            suggestions = similar_titles(cur, q, adult)
         genres = fetch(cur, """SELECT ge.genre_id, ge.name, count(gg.steam_appid) AS games
                                FROM Genre ge LEFT JOIN GameGenre gg ON gg.genre_id = ge.genre_id
                                GROUP BY ge.genre_id, ge.name ORDER BY ge.name""")
@@ -376,7 +422,26 @@ LIMIT {PAGE_SIZE} OFFSET %s"""
     total = games[0]["total"] if games else 0
     return render_template("catalog.html", games=games, genres=genres, tags=tags, sorts=SORTS, sort=sort,
                            page=page, total=total, pages=-(-total // PAGE_SIZE), filters=filters,
-                           spotlight=spotlight, sql=sent)
+                           spotlight=spotlight, suggestions=suggestions, sql=sent)
+
+
+@app.route("/api/suggest")
+def suggest():
+    """Live search suggestions for the header search box (JSON)."""
+    q = request.args.get("q", "").strip().replace("\x00", "")[:100]
+    words = query_words(q)
+    if not words:
+        return jsonify([])
+    params = {"q": q, "first": words[0]}
+    with transaction() as cur:
+        rows = fetch(cur, f"""SELECT steam_appid, title, release_date, coming_soon, header_image
+                              FROM Game g WHERE NOT g.is_adult AND {" AND ".join(title_matches(words, params))}
+                              ORDER BY {SORTS["relevance"][1]} LIMIT 6""", params)
+        fuzzy = not rows
+        if fuzzy:  # nothing contains the words: offer the closest titles instead
+            rows = similar_titles(cur, q, adult=False)
+    return jsonify([{"title": r["title"], "url": url_for("game", appid=r["steam_appid"]),
+                     "image": cover_url(r), "release": release_label(r), "fuzzy": fuzzy} for r in rows])
 
 
 @app.route("/game/<int:appid>")

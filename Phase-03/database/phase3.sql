@@ -90,6 +90,37 @@ END $$;
 
 CREATE INDEX IF NOT EXISTS idx_game_status_date ON Game (coming_soon, release_date);
 
+-- 6. Search. Titles are compared by a search key: lower case, accents removed, and everything
+-- that is not a letter or digit dropped, so "repo" finds "R.E.P.O." and "pokemon" finds "Pokémon".
+-- The keys are generated columns: PostgreSQL computes them whenever a title changes, so searches
+-- read them instead of recomputing them for every row. Trigram indexes make substring and
+-- "did you mean" (similarity) searches fast.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE EXTENSION IF NOT EXISTS unaccent;
+-- Schema-qualified so it also works while a dump is restored (empty search_path).
+CREATE OR REPLACE FUNCTION search_key(t text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+AS $$ SELECT pg_catalog.regexp_replace(pg_catalog.lower(public.unaccent('public.unaccent'::regdictionary, t)),
+                                       '[^[:alnum:]]+', '', 'g') $$;
+-- The same, but keeping word boundaries as single spaces (" the witcher 3 "), to rank matches at
+-- the start of a word above matches inside one.
+CREATE OR REPLACE FUNCTION search_words(t text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+AS $$ SELECT ' ' || pg_catalog.regexp_replace(pg_catalog.lower(public.unaccent('public.unaccent'::regdictionary, t)),
+                                             '[^[:alnum:]]+', ' ', 'g') || ' ' $$;
+-- First letters of the words ("Grand Theft Auto V" -> "gtav"), so abbreviations like "gta" work.
+CREATE OR REPLACE FUNCTION search_initials(t text) RETURNS text
+LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+AS $$ SELECT pg_catalog.replace(pg_catalog.regexp_replace(public.search_words(t), ' (\S)\S*', '\1', 'g'), ' ', '') $$;
+ALTER TABLE Game ADD COLUMN IF NOT EXISTS title_key TEXT GENERATED ALWAYS AS (search_key(title)) STORED;
+ALTER TABLE Game ADD COLUMN IF NOT EXISTS title_words TEXT GENERATED ALWAYS AS (search_words(title)) STORED;
+ALTER TABLE Game ADD COLUMN IF NOT EXISTS title_initials TEXT GENERATED ALWAYS AS (search_initials(title)) STORED;
+DROP INDEX IF EXISTS idx_game_search_key;       -- earlier expression indexes, replaced below
+DROP INDEX IF EXISTS idx_game_search_initials;
+CREATE INDEX IF NOT EXISTS idx_game_title_key ON Game USING gin (title_key gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_game_title_initials ON Game USING gin (title_initials gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS idx_game_title_trgm ON Game USING gin (lower(title) gin_trgm_ops);
+
 COMMIT;
 
 ANALYZE;

@@ -59,7 +59,7 @@
       <form method="get">
         {% for k, v in filters.items() if k != 'sort' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
         <label>Sort by
-          <select name="sort" data-autosubmit>{% for key, s in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ s[0] }}</option>{% endfor %}</select>
+          <select name="sort" data-autosubmit>{% for key, s in sorts.items() if key != 'relevance' or args.get('q') %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ s[0] }}</option>{% endfor %}</select>
         </label>
         <noscript><button class="sm">Sort</button></noscript>
       </form>
@@ -79,6 +79,11 @@
 
     {% if games %}
       <div class="game-grid">{% for x in games %}{{ game_card(x, tags.get(x.steam_appid)) }}{% endfor %}</div>
+    {% elif suggestions %}
+      <div class="card empty" style="padding:24px 20px 8px">
+        <p>No games match “{{ args.get('q') }}”{{ ' with these filters' if filters|length > 1 }}. Did you mean one of these?</p>
+      </div>
+      <div class="game-grid">{% for x in suggestions %}{{ game_card(x) }}{% endfor %}</div>
     {% else %}
       <div class="card empty"><div class="big" aria-hidden="true">🔍</div><p>No games match these filters.</p><a class="btn ghost" href="{{ url_for('catalog') }}">Clear filters</a></div>
     {% endif %}

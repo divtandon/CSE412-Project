@@ -30,6 +30,72 @@
     btn.addEventListener("click", function () { btn.closest(".flash").remove(); });
   });
 
+  // header search: live suggestions while typing (arrow keys to move, Enter to open, Esc to close)
+  var box = document.getElementById("nav-q"), list = document.getElementById("nav-suggest");
+  if (box && list) {
+    var timer = null, active = -1, lastQuery = "", request = 0;
+    var close = function () { list.hidden = true; box.setAttribute("aria-expanded", "false"); active = -1; };
+    var items = function () { return list.querySelectorAll("a"); };
+    var highlight = function (i) {
+      var links = items();
+      links.forEach(function (a, j) { a.classList.toggle("active", j === i); a.setAttribute("aria-selected", j === i ? "true" : "false"); });
+      active = i;
+    };
+    var render = function (results, q) {
+      list.innerHTML = "";
+      if (!results.length) { close(); return; }
+      if (results[0].fuzzy) {
+        var note = document.createElement("div");
+        note.className = "suggest-note";
+        note.textContent = "No exact matches. Did you mean:";
+        list.appendChild(note);
+      }
+      results.forEach(function (r, i) {
+        var a = document.createElement("a");
+        a.href = r.url; a.setAttribute("role", "option"); a.id = "suggest-" + i;
+        var img = document.createElement("img");
+        img.src = r.image; img.alt = ""; img.loading = "lazy";
+        img.onerror = function () { img.style.visibility = "hidden"; };
+        var text = document.createElement("span");
+        var title = document.createElement("b"); title.textContent = r.title;
+        var meta = document.createElement("small"); meta.textContent = r.release;
+        text.appendChild(title); text.appendChild(meta);
+        a.appendChild(img); a.appendChild(text);
+        list.appendChild(a);
+      });
+      var all = document.createElement("a");
+      all.href = box.form.action + "?q=" + encodeURIComponent(q);
+      all.className = "suggest-all"; all.setAttribute("role", "option");
+      all.textContent = "See all results for “" + q + "”";
+      list.appendChild(all);
+      list.hidden = false; box.setAttribute("aria-expanded", "true"); active = -1;
+    };
+    box.addEventListener("input", function () {
+      var q = box.value.trim();
+      clearTimeout(timer);
+      if (q.length < 2) { close(); return; }
+      timer = setTimeout(function () {
+        if (q === lastQuery && !list.hidden) return;
+        lastQuery = q;
+        var mine = ++request;
+        fetch(box.getAttribute("data-suggest-url") + "?q=" + encodeURIComponent(q))
+          .then(function (r) { return r.ok ? r.json() : []; })
+          .then(function (results) { if (mine === request) render(results, q); })
+          .catch(close);
+      }, 180);
+    });
+    box.addEventListener("keydown", function (e) {
+      var links = items();
+      if (list.hidden || !links.length) return;
+      if (e.key === "ArrowDown") { e.preventDefault(); highlight((active + 1) % links.length); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); highlight((active - 1 + links.length) % links.length); }
+      else if (e.key === "Enter" && active >= 0) { e.preventDefault(); window.location = links[active].href; }
+      else if (e.key === "Escape") { close(); }
+    });
+    document.addEventListener("click", function (e) { if (!box.form.contains(e.target)) close(); });
+    box.addEventListener("focus", function () { if (list.children.length && box.value.trim().length >= 2) { list.hidden = false; box.setAttribute("aria-expanded", "true"); } });
+  }
+
   // login page: fill a demo account
   document.querySelectorAll("[data-demo-email]").forEach(function (btn) {
     btn.addEventListener("click", function () {

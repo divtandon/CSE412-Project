@@ -4,7 +4,8 @@ A Flask web application that uses the PostgreSQL database from Phase 02. The cat
 
 ## Features
 
-- Search the catalog by title, genre, company, release year and release status (released or coming soon); sort by popularity, date, upcoming release, title, critic score, price or discount
+- Search the catalog by title, genre, company, release year and release status (released or coming soon); sort by best match, popularity, date, upcoming release, title, critic score, price or discount
+- Forgiving title search: punctuation, accents, spacing and word order do not matter ("repo" finds R.E.P.O., "gate baldur" finds Baldur's Gate 3), abbreviations work ("gta", "cs2", "rdr"), typos get "Did you mean" suggestions, and the header search box suggests games while you type
 - Adult-only games are hidden unless the visitor chooses to include them
 - Game pages with cover art, description, genres, companies, price history (August and September 2025), reviews and update announcements
 - Register, log in and delete your own account
@@ -72,6 +73,7 @@ Database settings can be changed with the environment variables `PGDATABASE`, `P
 - Views `v_latest_price` and `v_game_rating`
 - Indexes on columns used for joins and filters
 - `Game.coming_soon`, Steam's flag for games that were not released when the data was collected (1,203 of the 5,000 Phase 02 games). Their dates are planned dates, so the app shows them as "Coming soon" instead of as release dates. It also fills in two release dates that Phase 02 could not read.
+- Search: the `pg_trgm` and `unaccent` extensions, functions `search_key`, `search_words` and `search_initials`, and generated columns `Game.title_key`, `title_words` and `title_initials` (PostgreSQL keeps them up to date when a title changes) with trigram indexes, so substring, abbreviation and similarity ("did you mean") searches take milliseconds
 
 ## Larger catalog (expand_catalog.sql)
 

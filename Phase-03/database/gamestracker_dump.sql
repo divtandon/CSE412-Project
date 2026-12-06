@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict yUcqWEuKeB3fyFs7HWAMD2IX9PYQj3Q6n1UleiKXwLYiTwohbPOk3CPlDVc9wEo
+\restrict XcURVcksmz2udLzsLIRb8Yg1FvpVzqCGGZe3zMxrw9xZyhF82Fwp9xzPbI9IR5M
 
 -- Dumped from database version 18.6
 -- Dumped by pg_dump version 18.6
@@ -18,6 +18,63 @@ SET check_function_bodies = false;
 SET xmloption = content;
 SET client_min_messages = warning;
 SET row_security = off;
+
+--
+-- Name: pg_trgm; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION pg_trgm; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION pg_trgm IS 'text similarity measurement and index searching based on trigrams';
+
+
+--
+-- Name: unaccent; Type: EXTENSION; Schema: -; Owner: -
+--
+
+CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public;
+
+
+--
+-- Name: EXTENSION unaccent; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON EXTENSION unaccent IS 'text search dictionary that removes accents';
+
+
+--
+-- Name: search_initials(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.search_initials(t text) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    AS $$ SELECT pg_catalog.replace(pg_catalog.regexp_replace(public.search_words(t), ' (\S)\S*', '\1', 'g'), ' ', '') $$;
+
+
+--
+-- Name: search_key(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.search_key(t text) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    AS $$ SELECT pg_catalog.regexp_replace(pg_catalog.lower(public.unaccent('public.unaccent'::regdictionary, t)),
+                                       '[^[:alnum:]]+', '', 'g') $$;
+
+
+--
+-- Name: search_words(text); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.search_words(t text) RETURNS text
+    LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+    AS $$ SELECT ' ' || pg_catalog.regexp_replace(pg_catalog.lower(public.unaccent('public.unaccent'::regdictionary, t)),
+                                             '[^[:alnum:]]+', ' ', 'g') || ' ' $$;
+
 
 SET default_tablespace = '';
 
@@ -104,6 +161,9 @@ CREATE TABLE public.game (
     short_description text,
     recommendations integer,
     is_adult boolean DEFAULT false NOT NULL,
+    title_key text GENERATED ALWAYS AS (public.search_key((title)::text)) STORED,
+    title_words text GENERATED ALWAYS AS (public.search_words((title)::text)) STORED,
+    title_initials text GENERATED ALWAYS AS (public.search_initials((title)::text)) STORED,
     CONSTRAINT game_critic_score_check CHECK (((critic_score IS NULL) OR ((critic_score >= 0) AND (critic_score <= 100)))),
     CONSTRAINT game_header_image_check CHECK (((header_image IS NULL) OR (header_image ~~ 'https://%'::text))),
     CONSTRAINT game_recommendations_check CHECK (((recommendations IS NULL) OR (recommendations >= 0)))
@@ -186900,6 +186960,7 @@ COPY public.watchlistentry (user_id, steam_appid, added_at, notes, target_price,
 4	227300	2026-11-30 15:15:12.440297	\N	5.75	USD
 5	218620	2026-11-30 15:15:12.440297	\N	9.69	USD
 8	620	2026-11-30 15:15:12.440297	\N	11.87	USD
+1	2358720	2026-12-06 00:39:17.315237	\N	40.00	USD
 \.
 
 
@@ -186907,7 +186968,7 @@ COPY public.watchlistentry (user_id, steam_appid, added_at, notes, target_price,
 -- Name: User_user_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public."User_user_id_seq"', 20, true);
+SELECT pg_catalog.setval('public."User_user_id_seq"', 26, true);
 
 
 --
@@ -186921,7 +186982,7 @@ SELECT pg_catalog.setval('public.company_company_id_seq', 18281, true);
 -- Name: gameupdate_update_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.gameupdate_update_id_seq', 25, true);
+SELECT pg_catalog.setval('public.gameupdate_update_id_seq', 28, true);
 
 
 --
@@ -186935,14 +186996,14 @@ SELECT pg_catalog.setval('public.genre_genre_id_seq', 80, true);
 -- Name: pricesnapshot_price_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.pricesnapshot_price_id_seq', 24556, true);
+SELECT pg_catalog.setval('public.pricesnapshot_price_id_seq', 24565, true);
 
 
 --
 -- Name: review_review_id_seq; Type: SEQUENCE SET; Schema: public; Owner: -
 --
 
-SELECT pg_catalog.setval('public.review_review_id_seq', 111, true);
+SELECT pg_catalog.setval('public.review_review_id_seq', 120, true);
 
 
 --
@@ -187067,6 +187128,27 @@ CREATE INDEX idx_game_release_date ON public.game USING btree (release_date);
 --
 
 CREATE INDEX idx_game_status_date ON public.game USING btree (coming_soon, release_date);
+
+
+--
+-- Name: idx_game_title_initials; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_game_title_initials ON public.game USING gin (title_initials public.gin_trgm_ops);
+
+
+--
+-- Name: idx_game_title_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_game_title_key ON public.game USING gin (title_key public.gin_trgm_ops);
+
+
+--
+-- Name: idx_game_title_trgm; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_game_title_trgm ON public.game USING gin (lower((title)::text) public.gin_trgm_ops);
 
 
 --
@@ -187217,5 +187299,5 @@ ALTER TABLE ONLY public.watchlistentry
 -- PostgreSQL database dump complete
 --
 
-\unrestrict yUcqWEuKeB3fyFs7HWAMD2IX9PYQj3Q6n1UleiKXwLYiTwohbPOk3CPlDVc9wEo
+\unrestrict XcURVcksmz2udLzsLIRb8Yg1FvpVzqCGGZe3zMxrw9xZyhF82Fwp9xzPbI9IR5M
 
