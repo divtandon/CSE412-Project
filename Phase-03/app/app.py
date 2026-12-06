@@ -1001,8 +1001,8 @@ def delete_game(appid):
     if not deleted:
         flash("Nothing changed: no matching row.", "err")
         return back_to_game(appid)
-    also = ", ".join(f"{n} {t}" for t, n in removed.items() if n)
-    flash(f"Game deleted ({rows_word(deleted)}){'; also removed ' + also + ' rows' if also else ''}", "ok")
+    also = ", ".join(f"{rows_word(n)} from {t}" for t, n in removed.items() if n)
+    flash(f"Game deleted ({rows_word(deleted)}){'; also removed ' + also if also else ''}", "ok")
     if showing_sql():
         flash(sent[0], "sql")
     return redirect(url_for("catalog"))

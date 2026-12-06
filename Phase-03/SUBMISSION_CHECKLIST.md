@@ -8,8 +8,8 @@ Use the [setup guide](README.md) to run Games Tracker. The [Flask app](app/) inc
 |---|---|
 | App and database | The dump restored in PostgreSQL 18 with 24,177 games, 21,684 latest-price rows, 2,441 store prices from 13 stores, and Steam review scores for 21,929 games with 19,364 review quotes. The full `test_app.py` self-check passed with the pinned Flask and psycopg2 versions. It covers query, insert, update, delete, and how the app handles permissions and invalid input. |
 | Public repository | The complete source and database files are in this repository. Section 8 of the manual gives the GitHub URL. |
-| [Project manual](report/Group40.pdf) | Sections 1–6 cover the app, ER diagrams and database tables, technology stack, setup, features, and labeled screenshots. Section 4 has test logins. The cover lists all four team members, shared implementation and testing, and 25% per person. |
-| PDF format | `Group40.pdf` is 10 pages, within the 20-page limit. It uses 12-point Arial, 1.15 spacing, and justified body text. |
+| [Project manual](report/Group40.pdf) | Sections 1–6 cover the app, ER diagrams (including one for the Phase 3 additions) and database tables, technology stack, setup, features, and labeled screenshots. Section 4 has test logins. The cover lists all four team members, shared implementation and testing, and 25% per person. |
+| PDF format | `Group40.pdf` is 17 pages, within the 20-page limit. It uses 12-point Arial, 1.15 spacing, and justified body text. |
 | [Demo slides](report/Group40-Video-Presentation.pptx) | The slides and speaker notes outline a nine-minute live walkthrough with a speaking part for each team member. The team still needs to record it. |
 | Canvas ZIP | The draft ZIP passed its integrity check and contains the manual, source, and database files. Replace the draft manual before uploading. |
 

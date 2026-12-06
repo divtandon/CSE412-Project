@@ -8,14 +8,15 @@ A Flask web application that uses the PostgreSQL database from Phase 02. The cat
 - Forgiving title search: punctuation, accents, spacing and word order do not matter ("repo" finds R.E.P.O., "gate baldur" finds Baldur's Gate 3), abbreviations work ("gta", "cs2", "rdr"), typos get "Did you mean" suggestions, and the header search box suggests games while you type
 - Adult-only games are hidden unless the visitor chooses to include them
 - Games taken off the Steam store and replaced by a new version (GTA V Legacy → GTA V Enhanced) are hidden when browsing, marked "No longer sold" and point to the version sold now, which ranks with the old version's popularity; administrators can record this in the game form
-- Game pages with cover art, description, genres, companies, price history, reviews and update announcements
+- Game pages with cover art, description, genres, companies, price history, Steam reviews, community reviews and update announcements
+- Steam player reviews: the share of recent Steam reviews that recommend a game, in Steam's wording, with its most helpful reviews; catalog cards show the percentage
 - Price comparison across stores: for 545 of the most popular paid games, current prices from 13 PC game stores (Steam, GOG, Fanatical, Green Man Gaming and others). Each game page lists where to buy with the best price marked, and catalog cards show the cheapest store
 - Register, log in and delete your own account
 - Watchlist with notes and target prices; shows which games have reached the target at any store, and where
 - One review per user per game, with an average rating
 - Administrators can add, edit and delete games, add price observations and announcements, and remove reviews
 - Administrators can switch on an SQL panel (the **SQL** switch in the header) that shows the query behind each list and the statement sent for each change; it is off by default
-- Insights page with summary queries (release status, most recommended, genre, company, year, discount, savings compared with Steam, best store, rating)
+- Insights page with interactive charts calculated by PostgreSQL (best store, savings compared with Steam, discounts, release status, year, genre, company, most recommended, rating); each chart has a table view
 
 ## Structure
 

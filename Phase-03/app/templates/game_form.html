@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>{{ 'Edit ' ~ (form.get('title') or 'game') if appid else 'Add a game' }}</h1>
-    <p class="muted">{{ 'Steam app ' ~ appid if appid else 'Adds a row to the Game table.' }} PostgreSQL enforces the rules: a critic score of 150 or a duplicate app ID is rejected by the database.</p>
+    <p class="muted">{{ 'Steam app ' ~ appid ~ '.' if appid else 'Adds a row to the Game table.' }} PostgreSQL enforces the rules: a critic score of 150 or a duplicate app ID is rejected by the database.</p>
   </div>
 </div>
 <section class="card">
