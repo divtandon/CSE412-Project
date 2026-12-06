@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}Discover games{% endblock %} · Games Tracker</title>
 <meta name="description" content="Discover games, compare recorded prices, keep a watchlist and read community reviews.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%238b7bff'/%3E%3Cpath d='M9 13h14a4 4 0 0 1 4 4v1a4 4 0 0 1-7 2.6l-1-1.1h-6l-1 1.1A4 4 0 0 1 5 18v-1a4 4 0 0 1 4-4z' fill='%230b0f17'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%238b7bff'/%3E%3Cpath transform='translate%283 3%29 scale%281.083%29' fill-rule='evenodd' fill='%230b0f17' d='M6.5 5.5h11c2.9 0 5.3 2.2 5.6 5.1l.6 5.9c.2 2.1-1.4 3.9-3.5 3.9-1.2 0-2.2-.6-2.8-1.5l-1.1-1.9H7.7l-1.1 1.9c-.6.9-1.6 1.5-2.8 1.5-2.1 0-3.7-1.8-3.5-3.9l.6-5.9C1.2 7.7 3.6 5.5 6.5 5.5zM6.1 8.9v1.7H4.4v1.9h1.7v1.7H8v-1.7h1.7v-1.9H8V8.9zM16.3 8.5a1.35 1.35 0 1 0 0 2.7a1.35 1.35 0 1 0 0-2.7zM18.9 11.1a1.35 1.35 0 1 0 0 2.7a1.35 1.35 0 1 0 0-2.7z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
@@ -14,7 +14,7 @@
   <nav class="nav" aria-label="Main">
     <a class="brand" href="{{ url_for('catalog') }}">
       <span class="brand-mark" aria-hidden="true">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7 8h10a5 5 0 0 1 5 5v1a4 4 0 0 1-7 2.6L13.8 15h-3.6L9 16.6A4 4 0 0 1 2 14v-1a5 5 0 0 1 5-5zm0 2.5a.9.9 0 0 0-.9.9v.7h-.7a.9.9 0 0 0 0 1.8h.7v.7a.9.9 0 0 0 1.8 0v-.7h.7a.9.9 0 0 0 0-1.8h-.7v-.7a.9.9 0 0 0-.9-.9zm9.5.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-2 2.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="M6.5 5.5h11c2.9 0 5.3 2.2 5.6 5.1l.6 5.9c.2 2.1-1.4 3.9-3.5 3.9-1.2 0-2.2-.6-2.8-1.5l-1.1-1.9H7.7l-1.1 1.9c-.6.9-1.6 1.5-2.8 1.5-2.1 0-3.7-1.8-3.5-3.9l.6-5.9C1.2 7.7 3.6 5.5 6.5 5.5zM6.1 8.9v1.7H4.4v1.9h1.7v1.7H8v-1.7h1.7v-1.9H8V8.9zM16.3 8.5a1.35 1.35 0 1 0 0 2.7a1.35 1.35 0 1 0 0-2.7zM18.9 11.1a1.35 1.35 0 1 0 0 2.7a1.35 1.35 0 1 0 0-2.7z"/></svg>
       </span>
       Games Tracker
     </a>
@@ -22,8 +22,9 @@
       <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
     </button>
     <div class="nav-links">
-      <a href="{{ url_for('catalog') }}" class="{{ 'active' if endpoint == 'catalog' }}">Discover</a>
-      <a href="{{ url_for('catalog', status='upcoming', sort='upcoming') }}">Coming soon</a>
+      {% set upcoming_page = endpoint == 'catalog' and request.args.get('status') == 'upcoming' %}
+      <a href="{{ url_for('catalog') }}" class="{{ 'active' if endpoint == 'catalog' and not upcoming_page }}">Discover</a>
+      <a href="{{ url_for('catalog', status='upcoming', sort='upcoming') }}" class="{{ 'active' if upcoming_page }}">Coming soon</a>
       <a href="{{ url_for('insights') }}" class="{{ 'active' if endpoint == 'insights' }}">Insights</a>
       {% if g.user %}<a href="{{ url_for('watchlist') }}" class="{{ 'active' if endpoint == 'watchlist' }}">My watchlist</a>{% endif %}
       {% if g.user and g.user.account_role == 'admin' %}<a href="{{ url_for('game_form') }}" class="{{ 'active' if endpoint == 'game_form' }}">+ Add game</a>{% endif %}

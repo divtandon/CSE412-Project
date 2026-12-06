@@ -96,6 +96,39 @@
     box.addEventListener("focus", function () { if (list.children.length && box.value.trim().length >= 2) { list.hidden = false; box.setAttribute("aria-expanded", "true"); } });
   }
 
+  // chart tooltips (Insights): one shared box; the value leads, then the name and any detail.
+  // Text is set with textContent, so names from the database are never parsed as HTML.
+  var tip = document.getElementById("chart-tip");
+  if (tip) {
+    var tipValue = tip.querySelector("b"), tipTitle = tip.querySelector("span"), tipDetail = tip.querySelector("small");
+    var place = function (x, y) {
+      var w = tip.offsetWidth, h = tip.offsetHeight;
+      var left = Math.min(x + 14, window.innerWidth - w - 8), top = y - h - 12;
+      if (top < 8) top = y + 18;
+      tip.style.left = Math.max(8, left) + "px"; tip.style.top = top + "px";
+    };
+    var show = function (el, x, y) {
+      tipValue.textContent = el.getAttribute("data-tip-value") || "";
+      tipTitle.textContent = el.getAttribute("data-tip-title") || "";
+      tipDetail.textContent = el.getAttribute("data-tip-detail") || "";
+      tip.hidden = false;
+      place(x, y);
+    };
+    var target = function (e) { return e.target.closest ? e.target.closest("[data-tip-title]") : null; };
+    document.addEventListener("pointermove", function (e) {
+      var el = target(e);
+      if (el && e.pointerType !== "touch") show(el, e.clientX, e.clientY); else tip.hidden = true;
+    });
+    document.addEventListener("focusin", function (e) {
+      var el = target(e);
+      if (!el) { tip.hidden = true; return; }
+      var r = el.getBoundingClientRect();
+      show(el, r.left + Math.min(r.width / 2, 160), r.top);
+    });
+    document.addEventListener("focusout", function () { tip.hidden = true; });
+    window.addEventListener("scroll", function () { tip.hidden = true; }, { passive: true });
+  }
+
   // login page: fill a demo account
   document.querySelectorAll("[data-demo-email]").forEach(function (btn) {
     btn.addEventListener("click", function () {

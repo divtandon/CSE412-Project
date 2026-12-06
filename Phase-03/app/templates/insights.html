@@ -4,46 +4,131 @@
 <div class="page-head">
   <div>
     <h1>Catalog insights</h1>
-    <p class="muted">Every number on this page is calculated by a SQL query when the page loads. Open “SQL” under a table to see it.</p>
+    <p class="muted">Where the deals are, what is in the catalog and what players like. Every chart is calculated by PostgreSQL when the page loads.
+      Point at a bar for details, click it to see those games, or open “Show as table” under a chart.</p>
   </div>
 </div>
 
 <div class="stat-grid">
-  <div class="stat"><div class="value">{{ '{:,}'.format(totals.games) }}</div><div class="label">Games in the catalog</div></div>
-  <div class="stat"><div class="value">{{ '{:,}'.format(totals.games - totals.upcoming) }}</div><div class="label">Released</div></div>
-  <div class="stat"><div class="value">{{ '{:,}'.format(totals.upcoming) }}</div><div class="label">Coming soon</div></div>
+  <a class="stat" href="{{ url_for('catalog') }}"><div class="value">{{ '{:,}'.format(totals.games) }}</div><div class="label">Games in the catalog</div></a>
+  <a class="stat" href="{{ url_for('catalog', status='released') }}"><div class="value">{{ '{:,}'.format(totals.games - totals.upcoming) }}</div><div class="label">Released</div></a>
+  <a class="stat" href="{{ url_for('catalog', status='upcoming', sort='upcoming') }}"><div class="value">{{ '{:,}'.format(totals.upcoming) }}</div><div class="label">Coming soon</div></a>
   <div class="stat"><div class="value">{{ '{:,}'.format(totals.companies) }}</div><div class="label">Developers and publishers</div></div>
-  <div class="stat"><div class="value">{{ '{:,}'.format(totals.prices) }}</div><div class="label">Current prices across {{ totals.stores }} store{{ 's' if totals.stores != 1 }}</div></div>
+  <div class="stat"><div class="value">{{ totals.stores }}</div><div class="label">Stores compared · {{ '{:,}'.format(totals.prices) }} current prices</div></div>
   <div class="stat"><div class="value">{{ totals.reviews }}</div><div class="label">Community reviews{% if totals.avg_rating %} · avg {{ totals.avg_rating }}★{% endif %}</div></div>
 </div>
 
-{# count columns get a bar, scaled to the largest value in that table #}
-{% set bar_columns = ['games', 'review_count', 'discount_pct', 'recommendations'] %}
-<div class="insight-grid">
-{% for title, sql, rows in results %}
-<section class="card">
-  <h2>{{ title }}</h2>
-  {% if rows %}
-  <div class="scroll-x">
-    <table>
-      <thead><tr>{% for c in rows[0].keys() %}<th class="{{ 'num' if c not in bar_columns and c != 'year' and (rows|map(attribute=c)|reject('none')|first) is number }}">{{ c.replace('_', ' ').replace('pct', '%')|capitalize }}</th>{% endfor %}</tr></thead>
-      <tbody>
-      {% for row in rows %}<tr>
-        {% for c, v in row.items() %}
-          {% if c in bar_columns and v is not none %}
-            {% set top = rows|map(attribute=c)|max %}
-            <td title="{{ v }}"><div class="bar-cell"><div class="bar-track"><div class="bar" style="width: {{ (100 * v / top)|round(1) if top else 0 }}%"></div></div><span class="num">{{ v|compact if c == 'recommendations' else v }}{{ '%' if c == 'discount_pct' }}</span></div></td>
-          {% elif v is none %}<td class="num muted" title="No data">–</td>
-          {% elif v is number and c != 'year' %}<td class="num">{{ v }}</td>
-          {% else %}<td>{{ v }}</td>{% endif %}
-        {% endfor %}
-      </tr>{% endfor %}
-      </tbody>
-    </table>
+{% set ns = namespace(group='') %}
+{% for c in charts %}
+{% if c.group != ns.group %}
+  {% if ns.group %}</div>{% endif %}
+  {% set ns.group = c.group %}
+  <h2 class="insight-group">{{ c.group }}</h2>
+  <div class="insight-grid">
+{% endif %}
+<section class="card chart" aria-labelledby="chart-{{ c.id }}">
+  <h3 id="chart-{{ c.id }}">{{ c.title }}</h3>
+  <p class="how">{{ c.how }}</p>
+  {% if c.takeaway %}<p class="takeaway">{{ c.takeaway }}</p>{% endif %}
+
+  {% if not (c.rows or c.parts) %}
+    <p class="muted">No data yet.</p>
+
+  {% elif c.kind == 'bars' %}
+  <ol class="hbars">
+    {% for r in c.rows %}
+    <li>
+      <{{ 'a' if r.href else 'div' }} class="hbar"{% if r.href %} href="{{ r.href }}"{% else %} tabindex="0"{% endif %}
+         data-tip-title="{{ r.label }}" data-tip-value="{{ r.display }}{{ r.unit }}" data-tip-detail="{{ r.tip }}">
+        <span class="hbar-label">{{ r.label }}</span>
+        <span class="hbar-track"><span class="hbar-fill" style="width: {{ '%.2f'|format(r.width) }}%"></span></span>
+        <span class="hbar-value">{{ r.display }}</span>
+      </{{ 'a' if r.href else 'div' }}>
+    </li>
+    {% endfor %}
+  </ol>
+
+  {% elif c.kind == 'columns' %}
+  <div class="cols-chart">
+    <div class="cols-grid" aria-hidden="true">
+      <span style="bottom: 100%" data-v="{{ '{:,}'.format(c.max) }}"></span>
+      <span style="bottom: 50%" data-v="{{ '{:,}'.format((c.max / 2)|round|int) }}"></span>
+      <span style="bottom: 0" data-v="0"></span>
+    </div>
+    <div class="cols">
+      {% for r in c.rows %}
+      <a class="col" href="{{ r.href }}" style="--h: {{ '%.2f'|format(r.height) }}%"
+         data-tip-title="{{ r.label }}" data-tip-value="{{ '{:,}'.format(r.value) }} games" data-tip-detail="{{ r.tip }}"
+         aria-label="{{ r.label }}: {{ '{:,}'.format(r.value) }} games">
+        <span class="col-bar">{% if r.peak %}<span class="col-peak">{{ '{:,}'.format(r.value) }}</span>{% endif %}</span>
+        <span class="col-label">{{ r.label if r.tick or loop.last else '' }}</span>
+      </a>
+      {% endfor %}
+    </div>
   </div>
-  {% else %}<p class="muted">No data.</p>{% endif %}
-  {% if showing_sql() %}<details class="sql"><summary>SQL</summary><pre class="code">{{ sql }}</pre></details>{% endif %}
+
+  {% elif c.kind == 'dumbbell' %}
+  <div class="legend">
+    <span><i class="key-dot best"></i>Best price at another store</span>
+    <span><i class="key-dot steam"></i>Steam price</span>
+  </div>
+  <ol class="dumbbells">
+    {% for r in c.rows %}
+    <li>
+      <a class="db" href="{{ r.href }}" data-tip-title="{{ r.label }}" data-tip-value="Save {{ r.display[1:] }}" data-tip-detail="{{ r.tip }}">
+        <span class="db-label">{{ r.label }}</span>
+        <span class="db-track">
+          <span class="db-line" style="left: {{ '%.2f'|format(r.best) }}%; width: {{ '%.2f'|format(r.steam - r.best) }}%"></span>
+          <span class="db-dot steam" style="left: {{ '%.2f'|format(r.steam) }}%"></span>
+          <span class="db-dot best" style="left: {{ '%.2f'|format(r.best) }}%"></span>
+        </span>
+        <span class="db-value">{{ r.display }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+  <div class="db-axis" aria-hidden="true"><span></span><span class="db-scale"><span>$0</span><span>{{ c.max }}</span></span><span></span></div>
+
+  {% elif c.kind == 'segments' %}
+  <div class="seg" role="img" aria-label="{% for p in c.parts %}{{ p.label }}: {{ '{:,}'.format(p.value) }} games ({{ p.share }}){{ '; ' if not loop.last }}{% endfor %}">
+    {% for p in c.parts if p.value %}
+    <a class="seg-part slot{{ p.slot }}" href="{{ p.href }}" style="flex-grow: {{ p.value }}"
+       data-tip-title="{{ p.label }}" data-tip-value="{{ '{:,}'.format(p.value) }} games" data-tip-detail="{{ p.share }} of the catalog">
+      {% if p.width >= 12 %}<span>{{ p.share }}</span>{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+  <div class="legend">
+    {% for p in c.parts %}<span><i class="key-box slot{{ p.slot }}"></i>{{ p.label }} · {{ '{:,}'.format(p.value) }} ({{ p.share }})</span>{% endfor %}
+  </div>
+  {% if c.details %}
+  <ul class="seg-details">
+    {% for d in c.details %}<li><span>{{ d.status }}</span><b>{{ '{:,}'.format(d.games) }}</b></li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% endif %}
+
+  {% if c.table %}
+  <details class="table-view">
+    <summary>Show as table</summary>
+    {% set cols = c.table[0].keys()|reject('in', ['steam_appid', 'genre_id'])|list %}
+    <div class="scroll-x">
+      <table>
+        <thead><tr>{% for k in cols %}<th class="{{ 'num' if (c.table|map(attribute=k)|reject('none')|first) is number and k != 'year' }}">{{ k.replace('_', ' ').replace('pct', '%')|capitalize }}</th>{% endfor %}</tr></thead>
+        <tbody>
+        {% for row in c.table %}<tr>{% for k in cols %}{% set v = row[k] %}
+          {% if v is none %}<td class="num muted">–</td>
+          {% elif v is number and k != 'year' %}<td class="num">{{ '{:,}'.format(v) }}</td>
+          {% else %}<td>{{ v }}</td>{% endif %}
+        {% endfor %}</tr>{% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </details>
+  {% endif %}
+  {% if showing_sql() %}<details class="sql"><summary>SQL</summary><pre class="code">{{ c.sql }}</pre></details>{% endif %}
 </section>
+{% if loop.last %}</div>{% endif %}
 {% endfor %}
-</div>
+<div class="chart-tip" id="chart-tip" role="status" hidden><b></b><span></span><small></small></div>
 {% endblock %}

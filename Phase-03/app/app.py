@@ -677,57 +677,17 @@ def delete_account():
 
 
 # --- summaries ---
-@app.route("/insights")
-def insights():
-    reports = [
-        ("Release status", """SELECT CASE
-           WHEN NOT coming_soon THEN 'Released'
-           WHEN release_date > current_date THEN 'Coming soon, date announced'
-           WHEN release_date IS NOT NULL THEN 'Coming soon, planned date has passed'
-           ELSE 'Coming soon, date to be announced' END AS status,
-       count(*) AS games
-FROM Game
-GROUP BY status
-ORDER BY games DESC"""),
-        ("Most recommended games", """SELECT title, recommendations, critic_score,
-       EXTRACT(YEAR FROM release_date)::int AS year
-FROM Game
-WHERE recommendations IS NOT NULL AND NOT is_adult
-ORDER BY recommendations DESC
-LIMIT 10"""),
-        ("Games by genre", """SELECT ge.name AS genre, count(*) AS games,
-       round(avg(g.critic_score), 1) AS avg_critic_score,
-       count(*) FILTER (WHERE g.is_free_to_play) AS free_to_play
-FROM Genre ge
-JOIN GameGenre gg ON gg.genre_id = ge.genre_id
-JOIN Game g ON g.steam_appid = gg.steam_appid
-GROUP BY ge.genre_id, ge.name
-ORDER BY games DESC, genre
-LIMIT 15"""),
-        ("Companies with the most games", """SELECT c.name AS company, count(DISTINCT gc.steam_appid) AS games,
-       count(*) FILTER (WHERE gc.company_role = 'developer') AS developer_credits,
-       count(*) FILTER (WHERE gc.company_role = 'publisher') AS publisher_credits
-FROM Company c
-JOIN GameCompany gc ON gc.company_id = c.company_id
-GROUP BY c.company_id, c.name
-HAVING count(DISTINCT gc.steam_appid) >= 3
-ORDER BY games DESC, company
-LIMIT 15"""),
-        ("Releases by year (released games only)", """SELECT EXTRACT(YEAR FROM release_date)::int AS year, count(*) AS games,
-       round(avg(critic_score), 1) AS avg_critic_score
-FROM Game
-WHERE release_date IS NOT NULL AND NOT coming_soon
-GROUP BY year
-ORDER BY year DESC
-LIMIT 15"""),
-        ("Biggest USD discounts (best store)", """SELECT g.title, st.name AS store, p.list_price, p.sale_price, p.discount_pct
+# Each insight is one SQL query; the page draws it as a simple chart with a table view.
+INSIGHT_SQL = {
+    "stores": """SELECT st.name AS store, count(*) AS games, round(avg(p.discount_pct)) AS avg_discount_pct
 FROM v_latest_price p
-JOIN Game g ON g.steam_appid = p.steam_appid
 JOIN Store st ON st.store_id = p.store_id
-WHERE p.currency = 'USD' AND p.discount_pct > 0
-ORDER BY p.discount_pct DESC, g.title
-LIMIT 10"""),
-        ("Biggest savings compared with Steam", """SELECT g.title, st.name AS best_store, steam.sale_price AS steam_price,
+WHERE p.currency = 'USD'
+  AND p.steam_appid IN (SELECT steam_appid FROM v_store_price
+                        WHERE currency = 'USD' GROUP BY steam_appid HAVING count(*) >= 2)
+GROUP BY st.store_id, st.name
+ORDER BY games DESC, store""",
+    "savings": """SELECT g.steam_appid, g.title, st.name AS best_store, steam.sale_price AS steam_price,
        best.sale_price AS best_price, steam.sale_price - best.sale_price AS saving
 FROM v_latest_price best
 JOIN v_store_price steam ON steam.steam_appid = best.steam_appid
@@ -736,23 +696,83 @@ JOIN Game g ON g.steam_appid = best.steam_appid
 JOIN Store st ON st.store_id = best.store_id
 WHERE best.currency = 'USD' AND best.sale_price < steam.sale_price AND NOT g.is_adult
 ORDER BY saving DESC, g.title
-LIMIT 10"""),
-        ("Which store has the best price (games sold at 2+ stores)", """SELECT st.name AS store, count(*) AS games,
-       round(avg(p.discount_pct), 1) AS avg_discount_pct
+LIMIT 8""",
+    "discounts": """SELECT g.steam_appid, g.title, st.name AS store, p.list_price, p.sale_price, p.discount_pct
 FROM v_latest_price p
+JOIN Game g ON g.steam_appid = p.steam_appid
 JOIN Store st ON st.store_id = p.store_id
-WHERE p.currency = 'USD'
-  AND p.steam_appid IN (SELECT steam_appid FROM v_store_price
-                        WHERE currency = 'USD' GROUP BY steam_appid HAVING count(*) >= 2)
-GROUP BY st.store_id, st.name
-ORDER BY games DESC, store"""),
-        ("Top community ratings (2 or more reviews)", """SELECT g.title, r.avg_rating, r.review_count
-FROM v_game_rating r
-JOIN Game g ON g.steam_appid = r.steam_appid
-WHERE r.review_count >= 2
-ORDER BY r.avg_rating DESC, r.review_count DESC, g.title
-LIMIT 10"""),
-    ]
+WHERE p.currency = 'USD' AND p.discount_pct > 0
+  AND NOT g.is_adult AND NOT g.delisted AND g.recommendations >= 5000
+ORDER BY p.discount_pct DESC, g.recommendations DESC
+LIMIT 10""",
+    "status": """SELECT CASE
+           WHEN NOT coming_soon THEN 'Released'
+           WHEN release_date > current_date THEN 'Coming soon, date announced'
+           WHEN release_date IS NOT NULL THEN 'Coming soon, planned date has passed'
+           ELSE 'Coming soon, date to be announced' END AS status,
+       count(*) AS games
+FROM Game
+GROUP BY status
+ORDER BY games DESC""",
+    "years": """SELECT EXTRACT(YEAR FROM release_date)::int AS year, count(*) AS games,
+       round(avg(critic_score), 1) AS avg_critic_score
+FROM Game
+WHERE NOT coming_soon AND release_date >= date '2000-01-01'
+GROUP BY year
+ORDER BY year""",
+    "genres": """SELECT ge.genre_id, ge.name AS genre, count(*) AS games,
+       round(avg(g.critic_score), 1) AS avg_critic_score,
+       count(*) FILTER (WHERE g.is_free_to_play) AS free_to_play
+FROM Genre ge
+JOIN GameGenre gg ON gg.genre_id = ge.genre_id
+JOIN Game g ON g.steam_appid = gg.steam_appid
+GROUP BY ge.genre_id, ge.name
+ORDER BY games DESC, genre
+LIMIT 12""",
+    "companies": """SELECT c.name AS company, count(DISTINCT gc.steam_appid) AS games,
+       count(*) FILTER (WHERE gc.company_role = 'developer') AS developer_credits,
+       count(*) FILTER (WHERE gc.company_role = 'publisher') AS publisher_credits
+FROM Company c
+JOIN GameCompany gc ON gc.company_id = c.company_id
+GROUP BY c.company_id, c.name
+ORDER BY games DESC, company
+LIMIT 12""",
+    "popular": """SELECT steam_appid, title, recommendations, critic_score,
+       EXTRACT(YEAR FROM release_date)::int AS year
+FROM Game
+WHERE recommendations IS NOT NULL AND NOT is_adult
+ORDER BY recommendations DESC
+LIMIT 10""",
+    "ratings": """SELECT rating, count(*) AS reviews
+FROM Review
+GROUP BY rating
+ORDER BY rating DESC""",
+}
+
+
+def plural(n, word):
+    return f"{n:,} {word}{'' if n == 1 else 's'}"
+
+
+def share(part, whole):
+    """A percentage for display: '95%', or '<1%' for a small non-zero part."""
+    if not whole:
+        return "0%"
+    pct = 100 * part / whole
+    return "<1%" if 0 < pct < 1 else f"{round(pct)}%"
+
+
+def bar_rows(rows, value, label, href=None, display=None, tip=None, unit=""):
+    """Rows for a ranked bar chart: bar width relative to the largest value. unit follows the
+    value in the tooltip ("75 games")."""
+    top = max((float(r[value] or 0) for r in rows), default=0)
+    return [{"label": label(r), "value": r[value], "width": 100 * float(r[value] or 0) / top if top else 0,
+             "display": display(r) if display else f"{r[value]:,}", "href": href(r) if href else None,
+             "tip": tip(r) if tip else "", "unit": unit} for r in rows]
+
+
+@app.route("/insights")
+def insights():
     with transaction() as cur:
         cur.execute("""SELECT (SELECT count(*) FROM Game) AS games,
        (SELECT count(*) FROM Game WHERE coming_soon) AS upcoming,
@@ -762,8 +782,142 @@ LIMIT 10"""),
        (SELECT count(*) FROM Review) AS reviews,
        (SELECT round(avg(rating), 2) FROM Review) AS avg_rating""")
         totals = cur.fetchone()
-        results = [(title, sql, fetch(cur, sql)) for title, sql in reports]
-    return render_template("insights.html", results=results, totals=totals)
+        data = {key: fetch(cur, sql) for key, sql in INSIGHT_SQL.items()}
+    money = lambda v: money_text(v, "USD")
+    charts = []
+
+    # 1. stores
+    rows = data["stores"]
+    compared = sum(r["games"] for r in rows)
+    steam = next((r["games"] for r in rows if r["store"] == "Steam"), 0)
+    charts.append({
+        "id": "stores", "group": "Prices and deals", "title": "Which store has the best price?",
+        "how": f"For the {compared:,} games sold at two or more stores: how often each store is the cheapest.",
+        "takeaway": (f"Steam is cheapest for {plural(steam, 'game')} ({share(steam, compared)}); "
+                     f"another store beats it for the other {compared - steam:,}.") if compared else "",
+        "kind": "bars", "rows": bar_rows(rows, "games", lambda r: r["store"],
+                                        tip=lambda r: f"Average discount there: {r['avg_discount_pct']}%",
+                                        unit=" games"),
+        "table": rows, "sql": INSIGHT_SQL["stores"]})
+
+    # 2. savings compared with Steam (dumbbell: Steam price and best price on one scale)
+    rows = data["savings"]
+    top = max((float(r["steam_price"]) for r in rows), default=0)
+    charts.append({
+        "id": "savings", "group": "Prices and deals", "title": "Where you save the most compared with Steam",
+        "how": "Each line runs from the best price at another store (●) to the Steam price (○); "
+               "the longer the line, the bigger the saving.",
+        "takeaway": (f"{rows[0]['title']} is {money(rows[0]['saving'])} cheaper at {rows[0]['best_store']} "
+                     f"than on Steam.") if rows else "",
+        "kind": "dumbbell", "max": money(top),
+        "rows": [{"label": r["title"], "href": url_for("game", appid=r["steam_appid"]),
+                  "best": 100 * float(r["best_price"]) / top, "steam": 100 * float(r["steam_price"]) / top,
+                  "display": f"−{money(r['saving'])}",
+                  "tip": f"{money(r['best_price'])} at {r['best_store']} · {money(r['steam_price'])} on Steam"}
+                 for r in rows],
+        "table": rows, "sql": INSIGHT_SQL["savings"]})
+
+    # 3. discounts on popular games
+    rows = data["discounts"]
+    charts.append({
+        "id": "discounts", "group": "Prices and deals", "title": "Biggest discounts on popular games",
+        "how": "Current discount at the cheapest store, for games with at least 5,000 recommendations.",
+        "takeaway": (f"{rows[0]['title']} is {rows[0]['discount_pct']}% off at {rows[0]['store']} "
+                     f"({money(rows[0]['sale_price'])} instead of {money(rows[0]['list_price'])}).") if rows else "",
+        "kind": "bars", "rows": bar_rows(rows, "discount_pct", lambda r: r["title"],
+                                        href=lambda r: url_for("game", appid=r["steam_appid"]),
+                                        display=lambda r: f"{r['discount_pct']}%",
+                                        tip=lambda r: f"{money(r['sale_price'])} at {r['store']}, "
+                                                      f"normally {money(r['list_price'])}", unit=" off"),
+        "table": rows, "sql": INSIGHT_SQL["discounts"]})
+
+    # 4. release status (one whole split into released and coming soon)
+    rows = data["status"]
+    released = sum(r["games"] for r in rows if r["status"] == "Released")
+    upcoming = sum(r["games"] for r in rows if r["status"] != "Released")
+    whole = released + upcoming
+    charts.append({
+        "id": "status", "group": "The catalog", "title": "How much of the catalog is out already?",
+        "how": "Every game in the catalog, split by whether it was released when the data was collected.",
+        "takeaway": f"{share(released, whole)} of the {whole:,} games are released; "
+                    f"{upcoming:,} are still coming soon.",
+        "kind": "segments",
+        "parts": [{"label": "Released", "value": released, "share": share(released, whole),
+                   "width": 100 * released / whole if whole else 0, "href": url_for("catalog", status="released"),
+                   "slot": 1},
+                  {"label": "Coming soon", "value": upcoming, "share": share(upcoming, whole),
+                   "width": 100 * upcoming / whole if whole else 0,
+                   "href": url_for("catalog", status="upcoming", sort="upcoming"), "slot": 2}],
+        "details": [r for r in rows if r["status"] != "Released"],
+        "table": rows, "sql": INSIGHT_SQL["status"]})
+
+    # 5. releases per year (columns)
+    rows = data["years"]
+    peak = max(rows, key=lambda r: r["games"]) if rows else None
+    top = peak["games"] if peak else 0
+    charts.append({
+        "id": "years", "group": "The catalog", "title": "Releases per year",
+        "how": "Released games in the catalog by release year, since 2000 (2025 only up to September, when the "
+               "data was collected). Click a column to see that year's games.",
+        "takeaway": f"{peak['year']} has the most games ({peak['games']:,})." if peak else "",
+        "kind": "columns", "max": top,
+        "rows": [{"label": str(r["year"]), "value": r["games"], "height": 100 * r["games"] / top if top else 0,
+                  "href": url_for("catalog", year=r["year"], sort="popular"),
+                  "tip": f"Average critic score {r['avg_critic_score']}" if r["avg_critic_score"] else "",
+                  "peak": r is peak, "tick": r["year"] % 5 == 0} for r in rows],
+        "table": rows, "sql": INSIGHT_SQL["years"]})
+
+    # 6. genres
+    rows = data["genres"]
+    charts.append({
+        "id": "genres", "group": "The catalog", "title": "Most common genres",
+        "how": "Number of games in each genre (a game can have several). Click a genre to browse it.",
+        "takeaway": f"{rows[0]['genre']} is the biggest genre, with {plural(rows[0]['games'], 'game')}." if rows else "",
+        "kind": "bars", "rows": bar_rows(rows, "games", lambda r: r["genre"],
+                                        href=lambda r: url_for("catalog", genre=r["genre_id"]),
+                                        tip=lambda r: (f"Average critic score {r['avg_critic_score']} · " if r["avg_critic_score"] else "")
+                                                      + f"{r['free_to_play']:,} free to play", unit=" games"),
+        "table": rows, "sql": INSIGHT_SQL["genres"]})
+
+    # 7. companies
+    rows = data["companies"]
+    charts.append({
+        "id": "companies", "group": "The catalog", "title": "Companies with the most games",
+        "how": "Games each company developed or published. Click a company to see its games.",
+        "takeaway": f"{rows[0]['company']} is credited on {plural(rows[0]['games'], 'game')}." if rows else "",
+        "kind": "bars", "rows": bar_rows(rows, "games", lambda r: r["company"],
+                                        href=lambda r: url_for("catalog", company=r["company"]),
+                                        tip=lambda r: f"Developer on {r['developer_credits']:,}, "
+                                                      f"publisher on {r['publisher_credits']:,}", unit=" games"),
+        "table": rows, "sql": INSIGHT_SQL["companies"]})
+
+    # 8. most recommended
+    rows = data["popular"]
+    charts.append({
+        "id": "popular", "group": "Players", "title": "Most recommended games",
+        "how": "Steam recommendations: how many players recommended the game on Steam.",
+        "takeaway": f"{rows[0]['title']} leads with {rows[0]['recommendations']:,} recommendations." if rows else "",
+        "kind": "bars", "rows": bar_rows(rows, "recommendations", lambda r: r["title"],
+                                        href=lambda r: url_for("game", appid=r["steam_appid"]),
+                                        display=lambda r: compact(r["recommendations"]),
+                                        tip=lambda r: ", ".join(x for x in (
+                                            f"released {r['year']}" if r["year"] else "",
+                                            f"critic score {r['critic_score']}" if r["critic_score"] else "") if x),
+                                        unit=" recommendations"),
+        "table": rows, "sql": INSIGHT_SQL["popular"]})
+
+    # 9. community ratings
+    rows = data["ratings"]
+    reviews = sum(r["reviews"] for r in rows)
+    charts.append({
+        "id": "ratings", "group": "Players", "title": "How our users rate games",
+        "how": "All reviews written on Games Tracker, by star rating.",
+        "takeaway": f"{plural(reviews, 'review')}, averaging {totals['avg_rating']} stars." if reviews else "",
+        "kind": "bars", "rows": bar_rows(rows, "reviews", lambda r: "★" * r["rating"] + "☆" * (5 - r["rating"]),
+                                        tip=lambda r: f"{share(r['reviews'], reviews)} of reviews", unit=" reviews"),
+        "table": rows, "sql": INSIGHT_SQL["ratings"]})
+
+    return render_template("insights.html", charts=charts, totals=totals)
 
 
 # --- administration ---
