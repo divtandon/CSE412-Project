@@ -83,6 +83,48 @@ WHERE NOT EXISTS (SELECT 1 FROM PriceSnapshot p
 CREATE INDEX IF NOT EXISTS idx_game_popularity ON Game (recommendations DESC NULLS LAST);
 CREATE INDEX IF NOT EXISTS idx_game_adult ON Game (is_adult);
 
+-- 9. Demo data. Phase 02 filled watchlists and reviews with randomly chosen games, and some of
+-- those are now flagged adult-only. Move them to well-known games (priced in USD, released, not
+-- adult, not already used in that table). Watchlist targets keep the same ratio to the latest
+-- price, so "target met" stays the same; ratings and review texts are unchanged.
+WITH bad AS (
+    SELECT w.user_id, w.steam_appid, w.target_price / NULLIF(old.sale_price, 0) AS ratio,
+           row_number() OVER (ORDER BY w.user_id, w.steam_appid) AS n
+    FROM WatchlistEntry w
+    JOIN Game g ON g.steam_appid = w.steam_appid
+    LEFT JOIN v_latest_price old ON old.steam_appid = w.steam_appid
+         AND old.currency = COALESCE(w.target_currency, 'USD')
+    WHERE g.is_adult),
+pick AS (
+    SELECT p.steam_appid, p.sale_price,
+           row_number() OVER (ORDER BY g.recommendations DESC, g.steam_appid) AS n
+    FROM v_latest_price p
+    JOIN Game g ON g.steam_appid = p.steam_appid
+    WHERE p.currency = 'USD' AND p.sale_price > 0 AND g.recommendations IS NOT NULL
+      AND NOT g.is_adult AND NOT g.coming_soon
+      AND NOT EXISTS (SELECT 1 FROM WatchlistEntry x WHERE x.steam_appid = p.steam_appid))
+UPDATE WatchlistEntry w
+SET steam_appid = pick.steam_appid,
+    target_currency = CASE WHEN w.target_price IS NULL THEN NULL ELSE 'USD' END,
+    target_price = CASE WHEN w.target_price IS NULL THEN NULL
+                        ELSE round(pick.sale_price * COALESCE(bad.ratio, 0.9), 2) END
+FROM bad JOIN pick ON pick.n = bad.n * 5
+WHERE w.user_id = bad.user_id AND w.steam_appid = bad.steam_appid;
+
+WITH bad AS (
+    SELECT r.review_id, row_number() OVER (ORDER BY r.review_id) AS n
+    FROM Review r JOIN Game g ON g.steam_appid = r.steam_appid
+    WHERE g.is_adult),
+pick AS (
+    SELECT g.steam_appid, row_number() OVER (ORDER BY g.recommendations DESC, g.steam_appid) AS n
+    FROM Game g
+    WHERE g.recommendations IS NOT NULL AND NOT g.is_adult AND NOT g.coming_soon
+      AND NOT EXISTS (SELECT 1 FROM Review x WHERE x.steam_appid = g.steam_appid))
+UPDATE Review r
+SET steam_appid = pick.steam_appid
+FROM bad JOIN pick ON pick.n = bad.n * 5 + 2
+WHERE r.review_id = bad.review_id;
+
 COMMIT;
 
 ANALYZE;
