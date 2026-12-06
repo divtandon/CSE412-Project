@@ -1,15 +1,30 @@
 {% extends "base.html" %}
+{% from "_macros.html" import csrf with context %}
 {% block title %}Account{% endblock %}
 {% block content %}
 <h1>Your account</h1>
-<section><p><b>Name:</b> {{ g.user.name }}<br><b>Email:</b> {{ g.user.email }}<br><b>Role:</b> {{ g.user.account_role }}</p></section>
-<section>
+<section class="card">
+  <div class="profile">
+    <span class="avatar lg" aria-hidden="true">{{ g.user.name[:1]|upper }}</span>
+    <div>
+      <h2 style="margin:0">{{ g.user.name }}</h2>
+      <div class="muted">{{ g.user.email }}</div>
+      <span class="badge {{ 'admin' if g.user.account_role == 'admin' }}">{{ 'Administrator' if g.user.account_role == 'admin' else 'User' }}</span>
+    </div>
+  </div>
+  <div class="stat-grid" style="margin:18px 0 0">
+    <a class="stat" href="{{ url_for('watchlist') }}"><div class="value">{{ stats.watching }}</div><div class="label">Games on your watchlist</div></a>
+    <div class="stat"><div class="value">{{ stats.reviews }}</div><div class="label">Reviews written</div></div>
+    <div class="stat"><div class="value" style="font-size:1.3rem">{{ stats.joined.date() }}</div><div class="label">Member since</div></div>
+  </div>
+</section>
+<section class="card danger-zone">
   <h2>Delete account</h2>
-  <p>This permanently removes your account, watchlist, and reviews. Announcements you entered as an administrator move to another administrator.</p>
-  <form class="row" method="post" action="{{ url_for('delete_account') }}" onsubmit="return confirm('Delete your account permanently?')">
-    <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    <label>Confirm your password <input type="password" name="password" required></label>
-    <button class="danger">Delete my account</button>
+  <p class="muted">This permanently removes your account, watchlist and reviews. Announcements you entered as an administrator move to another administrator.</p>
+  <form class="form-grid" method="post" action="{{ url_for('delete_account') }}" data-confirm="Delete your account permanently? This cannot be undone.">
+    {{ csrf() }}
+    <label>Confirm your password <input type="password" name="password" required autocomplete="current-password"></label>
+    <div><button class="danger">Delete my account</button></div>
   </form>
 </section>
 {% endblock %}

@@ -3,54 +3,72 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Catalog{% endblock %} · Games Tracker</title>
-<style>
-  body { font-family: Arial, sans-serif; margin: 0; background: #f4f5f7; color: #1c2430; }
-  header { background: #1c2b45; padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
-  header a { color: #fff; text-decoration: none; }
-  header .brand { font-weight: bold; font-size: 20px; margin-right: 8px; }
-  header .right { margin-left: auto; display: flex; gap: 14px; align-items: center; }
-  main { max-width: 1100px; margin: 0 auto; padding: 16px 20px 40px; }
-  section { background: #fff; border: 1px solid #d5d9e0; border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; overflow-x: auto; }
-  h1 { font-size: 24px; } h2 { font-size: 18px; margin-top: 4px; }
-  table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  th, td { border-bottom: 1px solid #e0e3e8; padding: 6px 8px; text-align: left; vertical-align: top; }
-  form.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
-  label { display: inline-flex; flex-direction: column; font-size: 13px; gap: 3px; }
-  label.check { flex-direction: row; align-items: center; }
-  input, select, textarea { padding: 6px; border: 1px solid #aab; border-radius: 4px; font: inherit; }
-  button { padding: 6px 14px; border: 0; border-radius: 4px; background: #2456b3; color: #fff; cursor: pointer; font: inherit; }
-  button.danger { background: #a52a2a; }
-  td form { display: inline; }
-  .flash { padding: 8px 12px; border-radius: 4px; margin-bottom: 8px; }
-  .ok { background: #dff3e3; color: #14532d; } .err { background: #fde2e2; color: #7f1d1d; }
-  pre { background: #eceef2; padding: 8px; white-space: pre-wrap; font-size: 12px; border-radius: 4px; }
-  .muted { color: #5b6473; font-size: 13px; }
-</style>
+<title>{% block title %}Discover games{% endblock %} · Games Tracker</title>
+<meta name="description" content="Discover games, compare recorded prices, keep a watchlist and read community reviews.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%238b7bff'/%3E%3Cpath d='M9 13h14a4 4 0 0 1 4 4v1a4 4 0 0 1-7 2.6l-1-1.1h-6l-1 1.1A4 4 0 0 1 5 18v-1a4 4 0 0 1 4-4z' fill='%230b0f17'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-<header>
-  <a class="brand" href="{{ url_for('catalog') }}">Games Tracker</a>
-  <a href="{{ url_for('catalog') }}">Catalog</a>
-  <a href="{{ url_for('insights') }}">Insights</a>
-  {% if g.user %}<a href="{{ url_for('watchlist') }}">My watchlist</a>{% endif %}
-  {% if g.user and g.user.account_role == 'admin' %}<a href="{{ url_for('game_form') }}">Add game</a>{% endif %}
-  <div class="right">
-    {% if g.user %}
-      <a href="{{ url_for('account') }}">{{ g.user.name }} ({{ g.user.account_role }})</a>
-      <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button>Log out</button></form>
-    {% else %}
-      <a href="{{ url_for('login') }}">Log in</a><a href="{{ url_for('register') }}">Register</a>
-    {% endif %}
-  </div>
+{% set endpoint = request.endpoint or '' %}
+<header class="site-header">
+  <nav class="nav" aria-label="Main">
+    <a class="brand" href="{{ url_for('catalog') }}">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M7 8h10a5 5 0 0 1 5 5v1a4 4 0 0 1-7 2.6L13.8 15h-3.6L9 16.6A4 4 0 0 1 2 14v-1a5 5 0 0 1 5-5zm0 2.5a.9.9 0 0 0-.9.9v.7h-.7a.9.9 0 0 0 0 1.8h.7v.7a.9.9 0 0 0 1.8 0v-.7h.7a.9.9 0 0 0 0-1.8h-.7v-.7a.9.9 0 0 0-.9-.9zm9.5.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-2 2.2a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>
+      </span>
+      Games Tracker
+    </a>
+    <button class="nav-toggle icon-btn" type="button" aria-label="Menu" aria-expanded="false">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div class="nav-links">
+      <a href="{{ url_for('catalog') }}" class="{{ 'active' if endpoint == 'catalog' }}">Discover</a>
+      <a href="{{ url_for('catalog', status='upcoming', sort='upcoming') }}">Coming soon</a>
+      <a href="{{ url_for('insights') }}" class="{{ 'active' if endpoint == 'insights' }}">Insights</a>
+      {% if g.user %}<a href="{{ url_for('watchlist') }}" class="{{ 'active' if endpoint == 'watchlist' }}">My watchlist</a>{% endif %}
+      {% if g.user and g.user.account_role == 'admin' %}<a href="{{ url_for('game_form') }}" class="{{ 'active' if endpoint == 'game_form' }}">+ Add game</a>{% endif %}
+    </div>
+    <form class="nav-search" action="{{ url_for('catalog') }}" method="get" role="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <label class="sr-only" for="nav-q">Search games</label>
+      <input id="nav-q" name="q" type="search" placeholder="Search games…" value="{{ request.args.get('q', '') if endpoint == 'catalog' }}">
+    </form>
+    <div class="nav-user">
+      {% if g.user %}
+        <a href="{{ url_for('account') }}" class="avatar" title="{{ g.user.name }} ({{ g.user.account_role }})" aria-label="Your account">{{ g.user.name[:1]|upper }}</a>
+        <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="ghost sm">Log out</button></form>
+      {% else %}
+        <a class="btn ghost sm" href="{{ url_for('login') }}">Log in</a>
+        <a class="btn sm" href="{{ url_for('register') }}">Sign up</a>
+      {% endif %}
+    </div>
+  </nav>
 </header>
-<main>
-  {% for category, message in get_flashed_messages(with_categories=true) %}
-    {% if category == 'sql' %}<p class="muted">SQL sent to PostgreSQL:</p><pre>{{ message }}</pre>
-    {% else %}<div class="flash {{ category }}" role="status">{{ message }}</div>{% endif %}
-  {% endfor %}
+<main id="main">
+  {% with messages = get_flashed_messages(with_categories=true) %}
+  {% if messages %}
+  <div class="flashes">
+    {% for category, message in messages %}
+      {% if category == 'sql' %}
+        <details class="sql" open><summary>SQL sent to PostgreSQL</summary><pre class="code">{{ message }}</pre></details>
+      {% else %}
+        <div class="flash {{ category }}" role="{{ 'alert' if category == 'err' else 'status' }}">
+          <span class="flash-icon" aria-hidden="true">{{ '✓' if category == 'ok' else '!' }}</span>
+          <span>{{ message }}</span>
+          <button type="button" class="close" aria-label="Dismiss">×</button>
+        </div>
+      {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endwith %}
   {% block content %}{% endblock %}
-  <p class="muted">Catalog and prices come from Steam Dataset 2025, a historical snapshot (CC BY 4.0). They are not current store prices.</p>
 </main>
+<footer class="site-footer">
+  Games Tracker · CSE 412 Group 40 · Catalog and prices come from
+  <a href="https://github.com/vintagedon/steam-dataset-2025" rel="noopener noreferrer">Steam Dataset 2025</a>
+  (CC BY 4.0), a historical snapshot from August 2025, so prices are not current store prices.
+</footer>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
 </body>
 </html>

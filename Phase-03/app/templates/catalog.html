@@ -1,49 +1,102 @@
 {% extends "base.html" %}
+{% from "_macros.html" import game_card with context %}
 {% block content %}
-<h1>Game catalog</h1>
-<section>
-  <form class="row" method="get">
-    <label>Title <input name="q" value="{{ request.args.get('q', '') }}"></label>
-    <label>Genre
-      <select name="genre"><option value="">Any</option>
-        {% for ge in genres %}<option value="{{ ge.genre_id }}" {{ 'selected' if request.args.get('genre') == ge.genre_id|string }}>{{ ge.name }}</option>{% endfor %}
-      </select>
-    </label>
-    <label>Developer or publisher <input name="company" value="{{ request.args.get('company', '') }}"></label>
-    <label>Release year <input type="number" name="year" min="1950" max="2100" value="{{ request.args.get('year', '') }}"></label>
-    <label>Status
-      <select name="status">
-        <option value="">Any</option>
-        <option value="released" {{ 'selected' if request.args.get('status') == 'released' }}>Released</option>
-        <option value="upcoming" {{ 'selected' if request.args.get('status') == 'upcoming' }}>Coming soon</option>
-      </select>
-    </label>
-    <label>Sort by
-      <select name="sort">{% for key, s in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ s[0] }}</option>{% endfor %}</select>
-    </label>
-    <label class="check"><input type="checkbox" name="discounted" value="1" {{ 'checked' if request.args.get('discounted') }}> Discounted only</label>
-    <button>Search</button>
-    <a href="{{ url_for('catalog') }}">Clear</a>
-  </form>
+{% set args = request.args %}
+
+{% for title, subtitle, more, items in spotlight if items %}
+<section class="spotlight" aria-labelledby="spot-{{ loop.index }}">
+  <div class="section-head">
+    <div><h2 id="spot-{{ loop.index }}">{{ title }}</h2><span class="muted small">{{ subtitle }}</span></div>
+    <a href="{{ more }}" class="small">See all →</a>
+  </div>
+  <div class="rail">{% for x in items %}{{ game_card(x) }}{% endfor %}</div>
 </section>
-<section>
-  <p>{% if games %}{{ total }} games found. Page {{ page }} of {{ pages }}.{% else %}No games on this page match.{% endif %}</p>
-  <table>
-    <tr><th>Title</th><th>Release</th><th>Critic score</th><th>Price</th><th>Discount</th></tr>
-    {% for x in games %}
-    <tr>
-      <td><a href="{{ url_for('game', appid=x.steam_appid) }}">{{ x.title }}</a></td>
-      <td>{{ release_label(x) }}</td>
-      <td>{{ x.critic_score if x.critic_score is not none else '-' }}</td>
-      <td>{% if x.sale_price is not none %}{{ '$' ~ x.sale_price if x.currency == 'USD' else x.sale_price ~ ' ' ~ x.currency }}{% elif x.is_free_to_play %}Free to play{% else %}-{% endif %}</td>
-      <td>{{ x.discount_pct ~ '%' if x.discount_pct else '-' }}</td>
-    </tr>
-    {% endfor %}
-  </table>
-  <p>
-    {% if page > 1 %}<a href="{{ url_for('catalog', page=page - 1, **filters) }}">Previous</a>{% endif %}
-    {% if page < pages %}<a href="{{ url_for('catalog', page=page + 1, **filters) }}">Next</a>{% endif %}
-  </p>
-  <details><summary class="muted">SQL behind this list</summary><pre>{{ sql }}</pre></details>
-</section>
+{% endfor %}
+
+<div class="page-head">
+  <div>
+    <h1>{% if args.get('status') == 'upcoming' %}Coming soon{% elif args.get('q') %}Results for “{{ args.get('q') }}”{% else %}Discover games{% endif %}</h1>
+    <p class="muted">{% if games %}{{ '{:,}'.format(total) }} games found. Page {{ page }} of {{ pages }}.{% else %}No games match these filters.{% endif %}</p>
+  </div>
+</div>
+
+<div class="catalog">
+  <details class="card filters">
+    <summary>Filters
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M7 12h10M10 18h4"/></svg>
+    </summary>
+    <form method="get" class="form-stack" id="filter-form">
+      <label>Title <input type="search" name="q" value="{{ args.get('q', '') }}" placeholder="e.g. Rocket League"></label>
+      <label>Genre
+        <select name="genre"><option value="">Any genre</option>
+          {% for ge in genres %}<option value="{{ ge.genre_id }}" {{ 'selected' if args.get('genre') == ge.genre_id|string }}>{{ ge.name }} ({{ ge.games }})</option>{% endfor %}
+        </select>
+      </label>
+      <label>Developer or publisher <input name="company" value="{{ args.get('company', '') }}" placeholder="e.g. Valve"></label>
+      <label>Release year <input type="number" name="year" min="1950" max="2100" value="{{ args.get('year', '') }}" placeholder="Any year"></label>
+      <label>Status
+        <select name="status">
+          <option value="">Released and upcoming</option>
+          <option value="released" {{ 'selected' if args.get('status') == 'released' }}>Released</option>
+          <option value="upcoming" {{ 'selected' if args.get('status') == 'upcoming' }}>Coming soon</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" name="discounted" value="1" {{ 'checked' if args.get('discounted') }}> On sale only</label>
+      <input type="hidden" name="sort" value="{{ sort }}">
+      <button class="block">Apply filters</button>
+      <a class="btn ghost block" href="{{ url_for('catalog') }}">Clear all</a>
+    </form>
+  </details>
+
+  <section aria-label="Games">
+    <div class="results-bar">
+      <div class="chips" aria-label="Popular genres">
+        {% for ge in genres|sort(attribute='games', reverse=true) %}{% if loop.index <= 6 %}
+          <a class="chip {{ 'active' if args.get('genre') == ge.genre_id|string }}" href="{{ url_for('catalog', genre=ge.genre_id) }}">{{ ge.name }}</a>
+        {% endif %}{% endfor %}
+      </div>
+      <form method="get">
+        {% for k, v in filters.items() if k != 'sort' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}
+        <label>Sort by
+          <select name="sort" data-autosubmit>{% for key, s in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ s[0] }}</option>{% endfor %}</select>
+        </label>
+        <noscript><button class="sm">Sort</button></noscript>
+      </form>
+    </div>
+
+    {% set labels = {'q': 'Title', 'company': 'Company', 'year': 'Year', 'status': 'Status', 'discounted': 'On sale', 'genre': 'Genre'} %}
+    {% set active = filters|dictsort|selectattr(0, 'in', labels)|list %}
+    {% if active %}
+    <div class="active-filters">
+      {% for k, v in active %}
+        {% set rest = {} %}{% for k2, v2 in filters.items() if k2 != k %}{% set _ = rest.update({k2: v2}) %}{% endfor %}
+        {% set shown = (genres|selectattr('genre_id', 'equalto', v|int)|map(attribute='name')|first) if k == 'genre' else ('Yes' if k == 'discounted' else ('Coming soon' if v == 'upcoming' else ('Released' if v == 'released' else v))) %}
+        <a class="chip active" href="{{ url_for('catalog', **rest) }}" title="Remove this filter">{{ labels[k] }}: {{ shown }} <span aria-hidden="true">×</span></a>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if games %}
+      <div class="game-grid">{% for x in games %}{{ game_card(x, tags.get(x.steam_appid)) }}{% endfor %}</div>
+    {% else %}
+      <div class="card empty"><div class="big" aria-hidden="true">🔍</div><p>No games match these filters.</p><a class="btn ghost" href="{{ url_for('catalog') }}">Clear filters</a></div>
+    {% endif %}
+
+    {% if pages > 1 %}
+    <nav class="pagination" aria-label="Pages">
+      {% if page > 1 %}<a href="{{ url_for('catalog', page=page - 1, **filters) }}" aria-label="Previous page">‹</a>{% endif %}
+      {% set window = [1, page - 2, page - 1, page, page + 1, page + 2, pages]|select('ge', 1)|select('le', pages)|unique|sort %}
+      {% set ns = namespace(last=0) %}
+      {% for n in window %}
+        {% if n > ns.last + 1 %}<span class="gap">…</span>{% endif %}
+        {% if n == page %}<span class="current" aria-current="page">{{ n }}</span>{% else %}<a href="{{ url_for('catalog', page=n, **filters) }}">{{ n }}</a>{% endif %}
+        {% set ns.last = n %}
+      {% endfor %}
+      {% if page < pages %}<a href="{{ url_for('catalog', page=page + 1, **filters) }}" aria-label="Next page">›</a>{% endif %}
+    </nav>
+    {% endif %}
+
+    <details class="sql"><summary>SQL behind this list</summary><pre class="code">{{ sql }}</pre></details>
+  </section>
+</div>
 {% endblock %}

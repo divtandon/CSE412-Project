@@ -1,19 +1,28 @@
 {% extends "base.html" %}
+{% from "_macros.html" import csrf with context %}
 {% block title %}{{ 'Edit game' if appid else 'Add game' }}{% endblock %}
 {% block content %}
-<h1>{{ 'Edit game ' ~ appid if appid else 'Add a game' }}</h1>
-<section>
-  <form class="row" method="post">
-    <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    {% if not appid %}<label>Steam app ID <input type="number" name="steam_appid" min="1" required value="{{ form.get('steam_appid', '') }}"></label>{% endif %}
-    <label>Title <input name="title" maxlength="255" required value="{{ form.get('title') or '' }}"></label>
-    <label>Release date <input type="date" name="release_date" value="{{ form.get('release_date') or '' }}"></label>
-    <label>Critic score (0-100) <input type="number" name="critic_score" value="{{ form.get('critic_score') if form.get('critic_score') is not none else '' }}"></label>
-    <label class="check"><input type="checkbox" name="is_free_to_play" {{ 'checked' if form.get('is_free_to_play') }}> Free to play</label>
-    <label class="check"><input type="checkbox" name="coming_soon" {{ 'checked' if form.get('coming_soon') }}> Coming soon (not released yet)</label>
-    <button>{{ 'Save changes' if appid else 'Add game' }}</button>
-    <a href="{{ url_for('game', appid=appid) if appid else url_for('catalog') }}">Cancel</a>
+<div class="page-head">
+  <div>
+    <h1>{{ 'Edit ' ~ (form.get('title') or 'game') if appid else 'Add a game' }}</h1>
+    <p class="muted">{{ 'Steam app ' ~ appid if appid else 'Adds a row to the Game table.' }} PostgreSQL enforces the rules: a critic score of 150 or a duplicate app ID is rejected by the database.</p>
+  </div>
+</div>
+<section class="card">
+  <form method="post">
+    {{ csrf() }}
+    <div class="form-grid">
+      {% if not appid %}<label>Steam app ID <input type="number" name="steam_appid" min="1" required value="{{ form.get('steam_appid', '') }}"></label>{% endif %}
+      <label class="full">Title <input name="title" maxlength="255" required value="{{ form.get('title') or '' }}"></label>
+      <label>Release date <input type="date" name="release_date" value="{{ form.get('release_date') or '' }}"></label>
+      <label>Critic score (0-100) <input type="number" name="critic_score" value="{{ form.get('critic_score') if form.get('critic_score') is not none else '' }}"></label>
+      <label class="check"><input type="checkbox" name="is_free_to_play" {{ 'checked' if form.get('is_free_to_play') }}> Free to play</label>
+      <label class="check"><input type="checkbox" name="coming_soon" {{ 'checked' if form.get('coming_soon') }}> Coming soon (not released yet)</label>
+    </div>
+    <div class="form-actions">
+      <button>{{ 'Save changes' if appid else 'Add game' }}</button>
+      <a class="btn ghost" href="{{ url_for('game', appid=appid) if appid else url_for('catalog') }}">Cancel</a>
+    </div>
   </form>
-  <p class="muted">PostgreSQL enforces the rules: a score of 150 or a duplicate app ID is rejected by the database.</p>
 </section>
 {% endblock %}

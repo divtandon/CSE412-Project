@@ -158,6 +158,31 @@ def nice_date(d):
     return f"{d:%b} {d.day}, {d.year}"
 
 
+CURRENCY_SIGNS = {"USD": "$", "EUR": "€", "GBP": "£", "CAD": "CA$", "AUD": "A$"}
+
+
+@app.template_global()
+def money_text(amount, currency):
+    if amount is None:
+        return ""
+    sign = CURRENCY_SIGNS.get(currency)
+    return f"{sign}{amount:,.2f}" if sign else f"{amount:,.2f} {currency}"
+
+
+@app.template_global()
+def cover_url(game):
+    """Steam's public header image for the game (some newer games store it elsewhere)."""
+    return game.get("header_image") or \
+        f"https://cdn.akamai.steamstatic.com/steam/apps/{game['steam_appid']}/header.jpg"
+
+
+@app.template_global()
+def release_kind(game):
+    if game.get("coming_soon"):
+        return "upcoming"
+    return "released" if game["release_date"] else "unknown"
+
+
 @app.template_global()
 def release_label(game):
     """How a game's release date reads on the page."""
@@ -228,8 +253,27 @@ def bad_input(e):
 @app.errorhandler(psycopg2.OperationalError)
 def database_down(e):
     app.logger.error("database error: %s", e)
-    return ("Cannot reach the database. Check that PostgreSQL is running and that "
-            "PGPASSWORD and the other PG settings are correct.", 503)
+    return render_template("error.html", code=503, title="Database unavailable",
+                           message="Cannot reach the database. Check that PostgreSQL is running and that "
+                                   "PGPASSWORD and the other PG settings are correct."), 503
+
+
+ERROR_TITLES = {400: "Bad request", 403: "Administrators only", 404: "Page not found",
+                405: "Not allowed", 500: "Something went wrong"}
+
+
+@app.errorhandler(400)
+@app.errorhandler(403)
+@app.errorhandler(404)
+@app.errorhandler(405)
+@app.errorhandler(500)
+def http_error(e):
+    code = getattr(e, "code", 500) or 500
+    message = {403: "This page is only available to administrators.",
+               404: "We could not find that page or game.",
+               500: "The server hit an unexpected error."}.get(code, getattr(e, "description", ""))
+    return render_template("error.html", code=code, title=ERROR_TITLES.get(code, "Error"),
+                           message=message), code
 
 
 def back_to_game(appid):
@@ -271,26 +315,51 @@ def catalog():
 
     # One latest price per game: USD when recorded, otherwise the game's other currency.
     sql = f"""SELECT g.steam_appid, g.title, g.release_date, g.coming_soon, g.is_free_to_play, g.critic_score,
-       p.currency, p.list_price, p.sale_price, p.discount_pct, count(*) OVER () AS total
+       p.currency, p.list_price, p.sale_price, p.discount_pct, r.avg_rating, r.review_count,
+       count(*) OVER () AS total
 FROM Game g
 LEFT JOIN (SELECT DISTINCT ON (steam_appid) * FROM v_latest_price
            ORDER BY steam_appid, currency <> 'USD', currency) p ON p.steam_appid = g.steam_appid
+LEFT JOIN v_game_rating r ON r.steam_appid = g.steam_appid
 {"WHERE " + " AND ".join(where) if where else ""}
 ORDER BY {SORTS[sort][1]}
 LIMIT {PAGE_SIZE} OFFSET %s"""
     params.append((page - 1) * PAGE_SIZE)
+    filters = {k: v for k, v in request.args.items() if k != "page" and v != ""}
+    spotlight = []
 
     with transaction() as cur:
         games = fetch(cur, sql, params)
         sent = cur.query.decode()
-        genres = fetch(cur, "SELECT genre_id, name FROM Genre ORDER BY name")
-    filters = {k: v for k, v in request.args.items() if k != "page"}
+        genres = fetch(cur, """SELECT ge.genre_id, ge.name, count(gg.steam_appid) AS games
+                               FROM Genre ge LEFT JOIN GameGenre gg ON gg.genre_id = ge.genre_id
+                               GROUP BY ge.genre_id, ge.name ORDER BY ge.name""")
+        # genre tags for the cards on this page only
+        tags = {row["steam_appid"]: row["names"] for row in fetch(cur, """
+            SELECT gg.steam_appid, array_agg(ge.name ORDER BY ge.name) AS names
+            FROM GameGenre gg JOIN Genre ge ON ge.genre_id = gg.genre_id
+            WHERE gg.steam_appid = ANY(%s) GROUP BY gg.steam_appid""", ([x["steam_appid"] for x in games],))}
+        if not filters and page == 1:  # front page: two featured rows above the full catalog
+            spotlight = [
+                ("Critically acclaimed", "Highest critic scores in the catalog", url_for("catalog", sort="score"),
+                 fetch(cur, """SELECT g.*, p.currency, p.list_price, p.sale_price, p.discount_pct
+                               FROM Game g LEFT JOIN v_latest_price p
+                                    ON p.steam_appid = g.steam_appid AND p.currency = 'USD'
+                               WHERE g.critic_score IS NOT NULL AND NOT g.coming_soon
+                               ORDER BY g.critic_score DESC, g.title LIMIT 8""")),
+                ("Biggest discounts", "Largest recorded USD price cuts",
+                 url_for("catalog", sort="discount", discounted=1),
+                 fetch(cur, """SELECT g.*, p.currency, p.list_price, p.sale_price, p.discount_pct
+                               FROM v_latest_price p JOIN Game g ON g.steam_appid = p.steam_appid
+                               WHERE p.currency = 'USD' AND p.discount_pct > 0 AND NOT g.coming_soon
+                               ORDER BY p.discount_pct DESC, g.title LIMIT 8""")),
+            ]
     if not games and page > 1:  # past the last page, e.g. after narrowing a search
         return redirect(url_for("catalog", **filters))
     total = games[0]["total"] if games else 0
-    return render_template("catalog.html", games=games, genres=genres, sorts=SORTS, sort=sort,
+    return render_template("catalog.html", games=games, genres=genres, tags=tags, sorts=SORTS, sort=sort,
                            page=page, total=total, pages=-(-total // PAGE_SIZE), filters=filters,
-                           sql=sent)
+                           spotlight=spotlight, sql=sent)
 
 
 @app.route("/game/<int:appid>")
@@ -329,7 +398,7 @@ def game(appid):
 def watchlist():
     met = request.args.get("met") == "1"
     with transaction() as cur:
-        rows = fetch(cur, f"""SELECT w.*, g.title, p.sale_price,
+        rows = fetch(cur, f"""SELECT w.*, g.title, g.coming_soon, g.release_date, p.sale_price, p.list_price,
        COALESCE(w.target_currency, 'USD') AS price_currency, p.observed_at,
        p.sale_price <= w.target_price AS meets_target
 FROM WatchlistEntry w
@@ -430,7 +499,13 @@ def logout():
 @app.route("/account")
 @login_required
 def account():
-    return render_template("account.html")
+    with transaction() as cur:
+        cur.execute("""SELECT (SELECT count(*) FROM WatchlistEntry WHERE user_id = %(u)s) AS watching,
+                              (SELECT count(*) FROM Review WHERE user_id = %(u)s) AS reviews,
+                              (SELECT created_at FROM "User" WHERE user_id = %(u)s) AS joined""",
+                    {"u": g.user["user_id"]})
+        stats = cur.fetchone()
+    return render_template("account.html", stats=stats)
 
 
 @app.route("/account/delete", methods=["POST"])
@@ -509,8 +584,15 @@ ORDER BY r.avg_rating DESC, r.review_count DESC, g.title
 LIMIT 10"""),
     ]
     with transaction() as cur:
+        cur.execute("""SELECT (SELECT count(*) FROM Game) AS games,
+       (SELECT count(*) FROM Game WHERE coming_soon) AS upcoming,
+       (SELECT count(*) FROM Company) AS companies,
+       (SELECT count(*) FROM v_latest_price) AS prices,
+       (SELECT count(*) FROM Review) AS reviews,
+       (SELECT round(avg(rating), 2) FROM Review) AS avg_rating""")
+        totals = cur.fetchone()
         results = [(title, sql, fetch(cur, sql)) for title, sql in reports]
-    return render_template("insights.html", results=results)
+    return render_template("insights.html", results=results, totals=totals)
 
 
 # --- administration ---

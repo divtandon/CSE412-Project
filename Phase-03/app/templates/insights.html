@@ -1,18 +1,49 @@
 {% extends "base.html" %}
 {% block title %}Insights{% endblock %}
 {% block content %}
-<h1>Catalog insights</h1>
-<p>Every table below is calculated by a query when the page loads.</p>
+<div class="page-head">
+  <div>
+    <h1>Catalog insights</h1>
+    <p class="muted">Every number on this page is calculated by a SQL query when the page loads. Open “SQL” under a table to see it.</p>
+  </div>
+</div>
+
+<div class="stat-grid">
+  <div class="stat"><div class="value">{{ '{:,}'.format(totals.games) }}</div><div class="label">Games in the catalog</div></div>
+  <div class="stat"><div class="value">{{ '{:,}'.format(totals.games - totals.upcoming) }}</div><div class="label">Released</div></div>
+  <div class="stat"><div class="value">{{ '{:,}'.format(totals.upcoming) }}</div><div class="label">Coming soon</div></div>
+  <div class="stat"><div class="value">{{ '{:,}'.format(totals.companies) }}</div><div class="label">Developers and publishers</div></div>
+  <div class="stat"><div class="value">{{ '{:,}'.format(totals.prices) }}</div><div class="label">Latest price records</div></div>
+  <div class="stat"><div class="value">{{ totals.reviews }}</div><div class="label">Community reviews{% if totals.avg_rating %} · avg {{ totals.avg_rating }}★{% endif %}</div></div>
+</div>
+
+{# count columns get a bar, scaled to the largest value in that table #}
+{% set bar_columns = ['games', 'review_count', 'discount_pct'] %}
+<div class="insight-grid">
 {% for title, sql, rows in results %}
-<section>
+<section class="card">
   <h2>{{ title }}</h2>
   {% if rows %}
-  <table>
-    <tr>{% for c in rows[0].keys() %}<th>{{ c.replace('_', ' ')|capitalize }}</th>{% endfor %}</tr>
-    {% for row in rows %}<tr>{% for v in row.values() %}<td>{{ v if v is not none else '-' }}</td>{% endfor %}</tr>{% endfor %}
-  </table>
-  {% else %}<p>No data.</p>{% endif %}
-  <details><summary class="muted">SQL</summary><pre>{{ sql }}</pre></details>
+  <div class="scroll-x">
+    <table>
+      <thead><tr>{% for c in rows[0].keys() %}<th class="{{ 'num' if c not in bar_columns and c != 'year' and (rows|map(attribute=c)|reject('none')|first) is number }}">{{ c.replace('_', ' ').replace('pct', '%')|capitalize }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for row in rows %}<tr>
+        {% for c, v in row.items() %}
+          {% if c in bar_columns and v is not none %}
+            {% set top = rows|map(attribute=c)|max %}
+            <td title="{{ v }}"><div class="bar-cell"><div class="bar-track"><div class="bar" style="width: {{ (100 * v / top)|round(1) if top else 0 }}%"></div></div><span class="num">{{ v }}{{ '%' if c == 'discount_pct' }}</span></div></td>
+          {% elif v is none %}<td class="num muted" title="No data">–</td>
+          {% elif v is number and c != 'year' %}<td class="num">{{ v }}</td>
+          {% else %}<td>{{ v }}</td>{% endif %}
+        {% endfor %}
+      </tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">No data.</p>{% endif %}
+  <details class="sql"><summary>SQL</summary><pre class="code">{{ sql }}</pre></details>
 </section>
 {% endfor %}
+</div>
 {% endblock %}

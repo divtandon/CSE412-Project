@@ -1,126 +1,217 @@
 {% extends "base.html" %}
+{% from "_macros.html" import cover, score, stars, release_badge, csrf with context %}
 {% block title %}{{ game.title }}{% endblock %}
 {% block content %}
 {% set admin = g.user and g.user.account_role == 'admin' %}
 {% set appid = game.steam_appid %}
-<h1>{{ game.title }}</h1>
-<section>
-  <p><b>Steam app ID:</b> {{ appid }} · <b>{{ 'Release' if game.coming_soon else 'Released' }}:</b> {{ release_label(game) }} ·
-     <b>Free to play:</b> {{ 'Yes' if game.is_free_to_play else 'No' }} ·
-     <b>Critic score:</b> {{ game.critic_score if game.critic_score is not none else 'Not available' }}</p>
-  <p><b>Genres:</b> {{ genres|map(attribute='name')|join(', ') or 'None recorded' }}</p>
-  <p><b>Companies:</b> {% for c in companies %}{{ c.name }} ({{ c.company_role }}){{ ', ' if not loop.last }}{% else %}None recorded{% endfor %}</p>
-  <p class="muted">Record imported {{ game.imported_at.date() }}.</p>
-  {% if admin %}
-    <p><a href="{{ url_for('game_form', appid=appid) }}">Edit game</a></p>
-    <form method="post" action="{{ url_for('delete_game', appid=appid) }}" onsubmit="return confirm('Delete this game with its genres, companies, prices and announcements? Games that users have reviewed or saved cannot be deleted.')">
-      <input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="danger">Delete game</button>
-    </form>
-  {% endif %}
+{% set main_price = (latest|selectattr('currency', 'equalto', 'USD')|first) or (latest|first) %}
+
+<section class="hero">
+  <div class="hero-bg" style="background-image: url('{{ cover_url(game) }}')"></div>
+  <div class="hero-inner">
+    {{ cover(game, eager=true) }}
+    <div>
+      <div class="badges">
+        {{ release_badge(game) }}
+        {% if game.is_free_to_play %}<span class="badge free">Free to play</span>{% endif %}
+        {% if game.critic_score is not none %}{{ score(game.critic_score) }}<span class="muted small">critic score</span>{% endif %}
+      </div>
+      <h1>{{ game.title }}</h1>
+      {% if genres %}<div class="chips">{% for ge in genres %}<span class="chip">{{ ge.name }}</span>{% endfor %}</div>{% endif %}
+      <dl class="facts">
+        {% set devs = companies|selectattr('company_role', 'equalto', 'developer')|map(attribute='name')|list %}
+        {% set pubs = companies|selectattr('company_role', 'equalto', 'publisher')|map(attribute='name')|list %}
+        <div><dt>Developer</dt><dd>{% for c in devs %}<a href="{{ url_for('catalog', company=c) }}">{{ c }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">Not recorded</span>{% endfor %}</dd></div>
+        <div><dt>Publisher</dt><dd>{% for c in pubs %}<a href="{{ url_for('catalog', company=c) }}">{{ c }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">Not recorded</span>{% endfor %}</dd></div>
+        <div><dt>{{ 'Release' if game.coming_soon else 'Released' }}</dt><dd>{{ release_label(game) }}</dd></div>
+        <div><dt>Community rating</dt><dd>{% if rating %}{{ stars(rating.avg_rating) }} {{ rating.avg_rating }} <span class="muted small">({{ rating.review_count }})</span>{% else %}<span class="muted">No reviews yet</span>{% endif %}</dd></div>
+      </dl>
+      <div class="hero-actions">
+        {% if g.user %}<a class="btn" href="#watch">{{ '★ In your watchlist' if watch else '+ Add to watchlist' }}</a>
+        {% else %}<a class="btn" href="{{ url_for('login', next=request.path) }}">Log in to track this game</a>{% endif %}
+        <a class="btn ghost" href="https://store.steampowered.com/app/{{ appid }}" rel="noopener noreferrer" target="_blank">View on Steam ↗</a>
+      </div>
+    </div>
+  </div>
 </section>
 
-{% if g.user %}
-<section>
-  <h2>{{ 'In your watchlist' if watch else 'Add to your watchlist' }}</h2>
-  <form class="row" method="post" action="{{ url_for('watch', appid=appid) }}">
-    <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    <label>Private notes <input name="notes" maxlength="500" value="{{ watch.notes or '' if watch }}"></label>
-    <label>Target price <input type="number" name="target_price" min="0" step="0.01" value="{{ watch.target_price if watch and watch.target_price is not none }}"></label>
-    <label>Currency <input name="target_currency" maxlength="3" size="4" value="{{ watch.target_currency or 'USD' if watch else 'USD' }}"></label>
-    <button>{{ 'Update entry' if watch else 'Add to watchlist' }}</button>
-  </form>
-  {% if watch %}
-  <form method="post" action="{{ url_for('unwatch', appid=appid) }}" onsubmit="return confirm('Remove this game from your watchlist?')">
-    <input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="next" value="game">
-    <p><button class="danger">Remove from watchlist</button></p>
-  </form>
-  {% endif %}
-</section>
-{% endif %}
+<div class="grid-2">
+  <div>
+    <section class="card" aria-labelledby="prices">
+      <div class="card-head"><h2 id="prices">Prices</h2><span class="muted small">Steam app {{ appid }}</span></div>
+      {% if main_price %}
+        <div class="price-big">
+          {% if main_price.discount_pct > 0 %}<span class="badge discount">-{{ main_price.discount_pct }}%</span>{% endif %}
+          <span class="now">{{ money_text(main_price.sale_price, main_price.currency) }}</span>
+          {% if main_price.discount_pct > 0 %}<s class="muted">{{ money_text(main_price.list_price, main_price.currency) }}</s>{% endif %}
+        </div>
+        <p class="muted small">Latest recorded {{ main_price.currency }} price{% if main_price.observed_at %}, observed {{ main_price.observed_at.date() }}{% endif %}.
+          {% for p in latest if p.price_id != main_price.price_id %}Also {{ money_text(p.sale_price, p.currency) }}.{% endfor %}</p>
+      {% elif game.is_free_to_play %}
+        <div class="price-big"><span class="now">Free to play</span></div>
+      {% else %}
+        <p class="muted">No price records for this game.</p>
+      {% endif %}
+      {% if history %}
+      <div class="scroll-x">
+        <table>
+          <thead><tr><th>Observed</th><th>Currency</th><th class="num">List</th><th class="num">Sale</th><th>Source</th>{% if admin %}<th></th>{% endif %}</tr></thead>
+          <tbody>
+          {% for p in history %}
+          <tr>
+            <td class="nowrap">{{ p.observed_at.date() if p.observed_at else 'Date unknown' }}</td>
+            <td>{{ p.currency }}</td><td class="num">{{ p.list_price }}</td><td class="num">{{ p.sale_price }}</td><td class="muted small">{{ p.source }}</td>
+            {% if admin %}<td class="num">
+              <form method="post" action="{{ url_for('delete_price', appid=appid, price_id=p.price_id) }}" data-confirm="Delete this price observation?">
+                {{ csrf() }}<button class="danger sm">Delete</button>
+              </form>
+            </td>{% endif %}
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </section>
 
-<section>
-  <h2>Prices</h2>
-  {% for p in latest %}<p><b>Latest {{ p.currency }}:</b> {{ p.sale_price }} (list {{ p.list_price }}, {{ p.discount_pct }}% off)</p>{% else %}<p>No price records.</p>{% endfor %}
-  {% if history %}
-  <table>
-    <tr><th>Observed</th><th>Currency</th><th>List</th><th>Sale</th><th>Source</th>{% if admin %}<th></th>{% endif %}</tr>
-    {% for p in history %}
-    <tr>
-      <td>{{ p.observed_at.date() if p.observed_at else 'Snapshot, date unknown' }}</td>
-      <td>{{ p.currency }}</td><td>{{ p.list_price }}</td><td>{{ p.sale_price }}</td><td>{{ p.source }}</td>
-      {% if admin %}<td>
-        <form method="post" action="{{ url_for('delete_price', appid=appid, price_id=p.price_id) }}" onsubmit="return confirm('Delete this price?')">
-          <input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="danger">Delete</button>
-        </form>
-      </td>{% endif %}
-    </tr>
-    {% endfor %}
-  </table>
-  {% endif %}
-  {% if admin %}
-  <h2>Add a price observation</h2>
-  <form class="row" method="post" action="{{ url_for('add_price', appid=appid) }}">
-    <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    <label>Currency <input name="currency" value="USD" maxlength="3" size="4" required></label>
-    <label>List price <input type="number" name="list_price" min="0" step="0.01" required></label>
-    <label>Sale price <input type="number" name="sale_price" min="0" step="0.01" required></label>
-    <label>Source <input name="source" maxlength="255" required></label>
-    <label>Observed on <input type="date" name="observed_at"></label>
-    <button>Add price</button>
-  </form>
-  {% endif %}
-</section>
+    <section class="card" aria-labelledby="reviews">
+      <div class="card-head"><h2 id="reviews">Community reviews</h2>{% if rating %}<span class="muted small">{{ rating.review_count }} review{{ 's' if rating.review_count != 1 }}</span>{% endif %}</div>
+      {% if g.user %}
+      <form method="post" action="{{ url_for('save_review', appid=appid) }}" class="form-stack">
+        {{ csrf() }}
+        <fieldset class="star-input" aria-label="Your rating">
+          <legend class="sr-only">Your rating</legend>
+          {% for n in [5, 4, 3, 2, 1] %}
+            <input type="radio" id="star{{ n }}" name="rating" value="{{ n }}" {{ 'checked' if mine and mine.rating == n }} {{ 'required' if n == 5 }}>
+            <label for="star{{ n }}" title="{{ n }} star{{ 's' if n > 1 }}">★<span class="sr-only">{{ n }} star{{ 's' if n > 1 }}</span></label>
+          {% endfor %}
+        </fieldset>
+        <label>{{ 'Your review' if mine else 'Write a review' }} (optional)
+          <textarea name="review_text" maxlength="2000" placeholder="What did you think?">{{ mine.review_text or '' if mine }}</textarea>
+        </label>
+        <div><button>{{ 'Update my review' if mine else 'Post review' }}</button></div>
+      </form>
+      {% else %}
+      <p class="muted"><a href="{{ url_for('login', next=request.path) }}">Log in</a> to rate and review this game.</p>
+      {% endif %}
+      <div>
+        {% for r in reviews %}
+        <article class="review">
+          <span class="avatar" aria-hidden="true">{{ r.name[:1]|upper }}</span>
+          <div>
+            <div class="who"><b>{{ r.name }}</b>{{ stars(r.rating) }}
+              <span class="muted small">{{ r.created_at.date() }}{% if r.edited_at %} · edited {{ r.edited_at.date() }}{% endif %}</span></div>
+            {% if r.review_text %}<p>{{ r.review_text }}</p>{% endif %}
+            {% if g.user and (admin or r.user_id == g.user.user_id) %}
+            <form class="actions" method="post" action="{{ url_for('delete_review', appid=appid, review_id=r.review_id) }}" data-confirm="Delete this review?">
+              {{ csrf() }}<button class="danger sm">Delete{{ ' (moderate)' if admin and r.user_id != g.user.user_id }}</button>
+            </form>
+            {% endif %}
+          </div>
+        </article>
+        {% else %}
+        <p class="muted">No reviews yet. Be the first!</p>
+        {% endfor %}
+      </div>
+    </section>
 
-<section>
-  <h2>Community reviews</h2>
-  <p>{% if rating %}Average {{ rating.avg_rating }} / 5 from {{ rating.review_count }} review(s).{% else %}No reviews yet.{% endif %}</p>
-  {% if g.user %}
-  <form class="row" method="post" action="{{ url_for('save_review', appid=appid) }}">
-    <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    <label>Rating (1-5) <input type="number" name="rating" min="1" max="5" required value="{{ mine.rating if mine }}"></label>
-    <label>Review (optional) <textarea name="review_text" rows="2" cols="50" maxlength="2000">{{ mine.review_text or '' if mine }}</textarea></label>
-    <button>{{ 'Update my review' if mine else 'Post review' }}</button>
-  </form>
-  {% endif %}
-  <table>
-    {% for r in reviews %}
-    <tr>
-      <td><b>{{ r.name }}</b></td><td>{{ r.rating }}/5</td><td>{{ r.review_text or '' }}</td>
-      <td class="muted">{{ r.created_at.date() }}{% if r.edited_at %} (edited {{ r.edited_at.date() }}){% endif %}</td>
-      <td>{% if g.user and (admin or r.user_id == g.user.user_id) %}
-        <form method="post" action="{{ url_for('delete_review', appid=appid, review_id=r.review_id) }}" onsubmit="return confirm('Delete this review?')">
-          <input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="danger">Delete</button>
-        </form>{% endif %}</td>
-    </tr>
-    {% endfor %}
-  </table>
-</section>
+    <section class="card" aria-labelledby="news">
+      <h2 id="news">Update announcements</h2>
+      <div class="timeline">
+      {% for u in updates %}
+        <div class="timeline-item">
+          <h3>{{ u.title }}</h3>
+          <div class="muted small">{{ u.published_at.date() if u.published_at else 'Date unknown' }} · entered by {{ u.author }}</div>
+          {% if u.summary %}<p>{{ u.summary }}</p>{% endif %}
+          {% if u.source_url and (u.source_url.startswith('http://') or u.source_url.startswith('https://')) %}
+            <a href="{{ u.source_url }}" rel="noopener noreferrer" target="_blank" class="small">Source ↗</a>
+          {% endif %}
+          {% if admin %}
+          <form method="post" action="{{ url_for('delete_update', appid=appid, update_id=u.update_id) }}" data-confirm="Delete this announcement?">
+            {{ csrf() }}<button class="danger sm">Delete announcement</button>
+          </form>
+          {% endif %}
+        </div>
+      {% else %}<p class="muted">No announcements.</p>{% endfor %}
+      </div>
+    </section>
+  </div>
 
-<section>
-  <h2>Update announcements</h2>
-  {% for u in updates %}
-    <p><b>{{ u.title }}</b>
-      <span class="muted">{{ u.published_at.date() if u.published_at else 'Date unknown' }}, entered by {{ u.author }}</span>
-      <br>{{ u.summary or '' }}
-      {% if u.source_url and (u.source_url.startswith('http://') or u.source_url.startswith('https://')) %}
-        <br><a href="{{ u.source_url }}" rel="noopener noreferrer">Source</a>
-      {% endif %}</p>
-    {% if admin %}
-    <form method="post" action="{{ url_for('delete_update', appid=appid, update_id=u.update_id) }}" onsubmit="return confirm('Delete this announcement?')">
-      <input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="danger">Delete announcement</button>
-    </form>
+  <aside>
+    {% if g.user %}
+    <section class="card" id="watch" aria-labelledby="watch-h">
+      <h2 id="watch-h">{{ 'In your watchlist' if watch else 'Add to your watchlist' }}</h2>
+      <p class="muted small">Set a target price and the watchlist shows when the latest recorded price reaches it.</p>
+      <form method="post" action="{{ url_for('watch', appid=appid) }}" class="form-stack">
+        {{ csrf() }}
+        <div class="form-grid" style="grid-template-columns: 1fr 90px;">
+          <label>Target price <input type="number" name="target_price" min="0" step="0.01" placeholder="Optional" value="{{ watch.target_price if watch and watch.target_price is not none }}"></label>
+          <label>Currency <input name="target_currency" maxlength="3" value="{{ watch.target_currency or 'USD' if watch else 'USD' }}"></label>
+        </div>
+        <label>Private notes <textarea name="notes" maxlength="500" rows="2" placeholder="Only you can see these">{{ watch.notes or '' if watch }}</textarea></label>
+        <button class="block">{{ 'Update entry' if watch else 'Add to watchlist' }}</button>
+      </form>
+      {% if watch %}
+      <form method="post" action="{{ url_for('unwatch', appid=appid) }}" data-confirm="Remove this game from your watchlist?" style="margin-top:10px">
+        {{ csrf() }}<input type="hidden" name="next" value="game">
+        <button class="danger block">Remove from watchlist</button>
+      </form>
+      {% endif %}
+    </section>
+    {% else %}
+    <section class="card">
+      <h2>Track this game</h2>
+      <p class="muted">Create a free account to save games to a watchlist with a target price, and to write reviews.</p>
+      <div class="form-stack">
+        <a class="btn block" href="{{ url_for('register') }}">Sign up</a>
+        <a class="btn ghost block" href="{{ url_for('login', next=request.path) }}">Log in</a>
+      </div>
+    </section>
     {% endif %}
-  {% else %}<p>No announcements.</p>{% endfor %}
-  {% if admin %}
-  <h2>Add an announcement</h2>
-  <form class="row" method="post" action="{{ url_for('add_update', appid=appid) }}">
-    <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    <label>Title <input name="title" maxlength="255" required></label>
-    <label>Summary <textarea name="summary" rows="2" cols="40"></textarea></label>
-    <label>Published on <input type="date" name="published_at"></label>
-    <label>Source URL <input type="url" name="source_url"></label>
-    <button>Add announcement</button>
-  </form>
-  {% endif %}
-</section>
+
+    {% if rating %}
+    <section class="card" aria-labelledby="dist-h">
+      <h2 id="dist-h">Rating breakdown</h2>
+      <div class="rating-summary"><span class="avg">{{ '%.1f'|format(rating.avg_rating) }}</span><div>{{ stars(rating.avg_rating) }}<div class="muted small">{{ rating.review_count }} review{{ 's' if rating.review_count != 1 }}</div></div></div>
+      <div class="dist">
+        {% for n in [5, 4, 3, 2, 1] %}{% set c = reviews|selectattr('rating', 'equalto', n)|list|length %}
+        <div class="dist-row" title="{{ c }} review{{ 's' if c != 1 }} with {{ n }} star{{ 's' if n > 1 }}"><span>{{ n }}★</span>
+          <div class="bar-track"><div class="bar" style="width: {{ (100 * c / reviews|length)|round(1) if reviews else 0 }}%"></div></div><span class="num">{{ c }}</span></div>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+
+    {% if admin %}
+    <details class="card admin-panel" open>
+      <summary><span class="badge admin">Admin</span> Manage this game</summary>
+      <div class="form-actions" style="margin-top:0">
+        <a class="btn ghost sm" href="{{ url_for('game_form', appid=appid) }}">Edit details</a>
+        <form method="post" action="{{ url_for('delete_game', appid=appid) }}" data-confirm="Delete this game with its genres, companies, prices and announcements? Games that users have reviewed or saved cannot be deleted.">
+          {{ csrf() }}<button class="danger sm">Delete game</button>
+        </form>
+      </div>
+      <h3>Add a price observation</h3>
+      <form method="post" action="{{ url_for('add_price', appid=appid) }}" class="form-grid" style="grid-template-columns: 1fr 1fr;">
+        {{ csrf() }}
+        <label>Currency <input name="currency" value="USD" maxlength="3" required></label>
+        <label>Observed on <input type="date" name="observed_at"></label>
+        <label>List price <input type="number" name="list_price" min="0" step="0.01" required></label>
+        <label>Sale price <input type="number" name="sale_price" min="0" step="0.01" required></label>
+        <label class="full">Source <input name="source" maxlength="255" required placeholder="e.g. Steam store"></label>
+        <div class="full"><button class="block">Add price</button></div>
+      </form>
+      <h3>Add an announcement</h3>
+      <form method="post" action="{{ url_for('add_update', appid=appid) }}" class="form-stack">
+        {{ csrf() }}
+        <label>Title <input name="title" maxlength="255" required></label>
+        <label>Summary <textarea name="summary" rows="2"></textarea></label>
+        <label>Published on <input type="date" name="published_at"></label>
+        <label>Source URL <input type="url" name="source_url" placeholder="https://"></label>
+        <button class="block">Add announcement</button>
+      </form>
+    </details>
+    {% endif %}
+  </aside>
+</div>
 {% endblock %}

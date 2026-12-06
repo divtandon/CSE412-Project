@@ -15,7 +15,7 @@ A Flask web application that uses the PostgreSQL database from Phase 02.
 ## Structure
 
 ```text
-app/        app.py, templates/, requirements.txt, test_app.py
+app/        app.py, templates/, static/ (CSS and JS), requirements.txt, test_app.py
 database/   gamestracker_dump.sql (full database), phase3.sql (changes on top of Phase 02)
 report/     Application manual (Group40.pdf) and screenshots
 ```

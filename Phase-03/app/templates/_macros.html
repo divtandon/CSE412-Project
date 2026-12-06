@@ -1,0 +1,52 @@
+{# Reusable pieces shared by several pages. #}
+
+{% macro cover(game, eager=false) -%}
+<div class="cover" style="--h: {{ game.steam_appid % 360 }}">
+  <span class="cover-fallback" aria-hidden="true">{{ game.title }}</span>
+  <img src="{{ cover_url(game) }}" alt="" {{ '' if eager else 'loading=lazy' }} referrerpolicy="no-referrer" onerror="this.remove()">
+</div>
+{%- endmacro %}
+
+{% macro price(x) -%}
+<span class="price">
+  {% if x.sale_price is not none %}
+    {% if x.discount_pct and x.discount_pct > 0 %}<span class="badge discount">-{{ x.discount_pct }}%</span><s>{{ money_text(x.list_price, x.currency) }}</s>{% endif %}
+    <span class="now">{{ money_text(x.sale_price, x.currency) }}</span>
+  {% elif x.is_free_to_play %}
+    <span class="now">Free</span>
+  {% else %}
+    <span class="none">No price recorded</span>
+  {% endif %}
+</span>
+{%- endmacro %}
+
+{% macro score(value) -%}
+{% if value is not none %}<span class="score {{ 'good' if value >= 75 else 'warn' if value >= 50 else 'bad' }}" title="Critic score {{ value }} / 100">{{ value }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro stars(avg) -%}
+<span class="stars" style="--r: {{ avg or 0 }}" role="img" aria-label="{{ avg }} out of 5 stars">★★★★★</span>
+{%- endmacro %}
+
+{% macro release_badge(game) -%}
+{% set kind = release_kind(game) %}
+<span class="badge {{ 'upcoming' if kind == 'upcoming' }}">{{ release_label(game) }}</span>
+{%- endmacro %}
+
+{% macro game_card(x, tags=none) -%}
+<article class="game-card">
+  {{ cover(x) }}
+  <div class="cover-badges">
+    <span>{% if x.coming_soon %}<span class="badge upcoming">Coming soon</span>{% elif x.is_free_to_play %}<span class="badge free">Free to play</span>{% endif %}</span>
+    {{ score(x.critic_score) }}
+  </div>
+  <div class="body">
+    <h3><a href="{{ url_for('game', appid=x.steam_appid) }}">{{ x.title }}</a></h3>
+    <div class="meta">{{ release_label(x) }}{% if x.review_count %} · {{ stars(x.avg_rating) }} <span class="small">({{ x.review_count }})</span>{% endif %}</div>
+    {% if tags %}<div class="tags" title="{{ tags|join(', ') }}">{{ tags|join(' · ') }}</div>{% endif %}
+    <div class="foot">{{ price(x) }}</div>
+  </div>
+</article>
+{%- endmacro %}
+
+{% macro csrf() -%}<input type="hidden" name="csrf" value="{{ session.csrf }}">{%- endmacro %}

@@ -1,14 +1,29 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Register' if register else 'Log in' }}{% endblock %}
+{% from "_macros.html" import csrf with context %}
+{% block title %}{{ 'Sign up' if register else 'Log in' }}{% endblock %}
 {% block content %}
-<h1>{{ 'Create an account' if register else 'Log in' }}</h1>
-<section>
-  <form class="row" method="post">
-    <input type="hidden" name="csrf" value="{{ session.csrf }}">
-    {% if register %}<label>Name <input name="name" maxlength="255" required value="{{ request.form.get('name', '') }}"></label>{% endif %}
-    <label>Email <input type="email" name="email" maxlength="255" required value="{{ request.form.get('email', '') }}"></label>
-    <label>Password <input type="password" name="password" required {% if register %}minlength="8"{% endif %}></label>
-    <button>{{ 'Register' if register else 'Log in' }}</button>
-  </form>
-</section>
+<div class="auth-wrap">
+  <section class="card auth-card">
+    <h1>{{ 'Create your account' if register else 'Welcome back' }}</h1>
+    <p class="muted">{{ 'Track prices on a watchlist and review the games you play.' if register else 'Log in to manage your watchlist and reviews.' }}</p>
+    <form method="post" class="form-stack {{ 'register-form' if register else 'login-form' }}">
+      {{ csrf() }}
+      {% if register %}<label>Name <input name="name" maxlength="255" required autocomplete="name" value="{{ request.form.get('name', '') }}"></label>{% endif %}
+      <label>Email <input type="email" name="email" maxlength="255" required autocomplete="email" value="{{ request.form.get('email', '') }}"></label>
+      <label>Password <input type="password" name="password" required autocomplete="{{ 'new-password' if register else 'current-password' }}" {% if register %}minlength="8" placeholder="At least 8 characters"{% endif %}></label>
+      <button class="block">{{ 'Create account' if register else 'Log in' }}</button>
+    </form>
+    <p class="muted small" style="margin-top:14px">
+      {% if register %}Already have an account? <a href="{{ url_for('login') }}">Log in</a>
+      {% else %}New here? <a href="{{ url_for('register') }}">Create an account</a>{% endif %}
+    </p>
+    {% if not register %}
+    <div class="demo-logins">
+      <div class="muted small">Demo accounts for testing (click to fill in)</div>
+      <button type="button" class="ghost sm" data-demo-email="shivraj@example.com" data-demo-password="demo-pass-1">shivraj@example.com <span class="badge admin">Admin</span></button>
+      <button type="button" class="ghost sm" data-demo-email="ava.chen@example.com" data-demo-password="demo-pass-8">ava.chen@example.com <span class="badge">User</span></button>
+    </div>
+    {% endif %}
+  </section>
+</div>
 {% endblock %}

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="error-page">
+  <div class="code">{{ code }}</div>
+  <h1>{{ title }}</h1>
+  <p class="muted">{{ message }}</p>
+  <div class="form-actions" style="justify-content:center">
+    <a class="btn" href="{{ url_for('catalog') }}">Back to the catalog</a>
+    {% if code == 403 and not g.user %}<a class="btn ghost" href="{{ url_for('login') }}">Log in</a>{% endif %}
+  </div>
+</section>
+{% endblock %}
