@@ -3,6 +3,7 @@
 It creates a temporary game and user, then removes them. Run: python test_app.py
 """
 import uuid
+from datetime import date, timedelta
 
 from app import app, transaction
 
@@ -36,6 +37,22 @@ def main():
         assert user.post("/login", data={}).status_code == 400, "CSRF check missing"
         assert b"Please log in" in user.get("/watchlist", follow_redirects=True).data
 
+        # release status: upcoming games never appear as released
+        future = one("SELECT title FROM Game WHERE release_date > current_date ORDER BY release_date DESC LIMIT 1")
+        if future:
+            assert future.encode() not in user.get("/").data, "newest sort must list released games first"
+            assert b"Coming " in user.get("/?status=upcoming&sort=upcoming").data
+        latest = one("SELECT max(release_date) FROM Game WHERE NOT coming_soon")
+        assert latest is None or latest <= date.today(), "a released game has a future date"
+        insights = user.get("/insights").data.decode()
+        assert f"<td>{date.today().year + 1}</td>" not in insights, "future year in releases by year"
+
+        # search: % and _ are literal characters, not wildcards
+        percent = one("SELECT count(*) FROM Game WHERE strpos(title, '%%') > 0")
+        page = user.get("/?q=%25").data
+        assert (f"{percent} games found".encode() in page) if percent else (b"No games" in page)
+        assert user.get("/?page=999999", follow_redirects=False).status_code == 302, "past last page"
+
         # administrator: insert, update, constraints
         post(admin, "/login", email="SHIVRAJ@example.com", password="demo-pass-1")
         post(admin, "/admin/game/new", steam_appid=APPID, title="Self Check", critic_score="50")
@@ -44,6 +61,15 @@ def main():
         assert b"database rejected" in r.data
         post(admin, f"/admin/game/{APPID}/edit", title="Self Check 2", critic_score="90")
         assert one("SELECT critic_score FROM Game WHERE steam_appid = %s", (APPID,)) == 90
+        assert b"whole number" in post(admin, f"/admin/game/{APPID}/edit", title="x", critic_score="9.5").data
+        soon = (date.today() + timedelta(days=30)).isoformat()
+        r = post(admin, f"/admin/game/{APPID}/edit", title="Self Check 2", critic_score="90", release_date=soon)
+        assert b"in the future" in r.data and b"Self Check 2" in r.data, "form keeps what was typed"
+        post(admin, f"/admin/game/{APPID}/edit", title="Self Check 2", critic_score="90", release_date=soon,
+             coming_soon="on")
+        assert one("SELECT coming_soon FROM Game WHERE steam_appid = %s", (APPID,)) is True
+        assert b"Coming " in admin.get(f"/game/{APPID}").data
+        post(admin, f"/admin/game/{APPID}/edit", title="Self Check 2", critic_score="90")
         post(admin, f"/admin/game/{APPID}/price", currency="usd", list_price="20", sale_price="10",
              source="self check", observed_at="2025-01-01")
         r = post(admin, f"/admin/game/{APPID}/price", currency="USD", list_price="1", sale_price="2", source="x")
@@ -60,7 +86,10 @@ def main():
         post(user, "/register", name="Self Check", email=EMAIL, password="long-password")
         r = post(user, "/register", name="Dup", email=EMAIL.upper(), password="long-password")
         assert b"database rejected" in r.data, "emails must be unique ignoring case"
-        post(user, "/login", email=EMAIL, password="long-password")
+        login = user.get("/watchlist")
+        assert login.status_code == 302 and "next=" in login.location
+        r = post(user, login.location, email=EMAIL, password="long-password")
+        assert b"My watchlist</h1>" in r.data, "login returns to the page that asked for it"
         uid = one('SELECT user_id FROM "User" WHERE email = %s', (EMAIL,))
         assert user.get("/admin/game/new").status_code == 403
         assert post(user, f"/admin/game/{APPID}/delete").status_code == 403
@@ -74,7 +103,10 @@ def main():
         post(user, f"/game/{APPID}/review", rating="5", review_text="edited")
         assert one("SELECT rating FROM Review WHERE user_id = %s AND edited_at IS NOT NULL", (uid,)) == 5
         assert b"database rejected" in post(user, f"/game/{APPID}/review", rating="9").data
+        assert b"whole number" in post(user, f"/game/{APPID}/review", rating="abc").data
         assert b"database rejected" in post(admin, f"/admin/game/{APPID}/delete").data, "FK should block"
+        assert one("SELECT count(*) FROM PriceSnapshot WHERE steam_appid = %s", (APPID,)) == 1, \
+            "a blocked game delete must not remove anything"
 
         # only the owner or an administrator may delete a review
         review = one("SELECT review_id FROM Review WHERE user_id = %s", (uid,))
@@ -88,6 +120,9 @@ def main():
         post(user, f"/game/{APPID}/unwatch")
         assert one("SELECT 1 FROM WatchlistEntry WHERE user_id = %s", (uid,)) is None
         post(user, f"/game/{APPID}/watch")
+        r = post(user, f"/game/{APPID}/unwatch", next="game")
+        assert b"Add to your watchlist" in r.data, "remove from the game page returns to the game"
+        post(user, f"/game/{APPID}/watch")
         post(user, "/account/delete", password="wrong")
         assert one('SELECT 1 FROM "User" WHERE user_id = %s', (uid,)) == 1
         post(user, "/account/delete", password="long-password")
@@ -96,13 +131,25 @@ def main():
 
         price = one("SELECT price_id FROM PriceSnapshot WHERE steam_appid = %s", (APPID,))
         post(admin, f"/admin/game/{APPID}/price/{price}/delete")
+        assert one("SELECT 1 FROM PriceSnapshot WHERE price_id = %s", (price,)) is None
         post(admin, f"/admin/game/{APPID}/update/{update_id}/delete")
-        post(admin, f"/admin/game/{APPID}/delete")
+        assert one("SELECT 1 FROM GameUpdate WHERE update_id = %s", (update_id,)) is None
+
+        # deleting a game also removes its genre, company and price rows, in one transaction
+        post(admin, f"/admin/game/{APPID}/price", currency="USD", list_price="5", sale_price="5", source="x")
+        with transaction() as cur:
+            cur.execute("INSERT INTO GameGenre SELECT %s, min(genre_id) FROM Genre", (APPID,))
+            cur.execute("INSERT INTO GameCompany SELECT %s, min(company_id), 'developer' FROM Company", (APPID,))
+        r = post(admin, f"/admin/game/{APPID}/delete")
+        assert b"Game deleted" in r.data
         assert one("SELECT 1 FROM Game WHERE steam_appid = %s", (APPID,)) is None
+        for table in ("GameGenre", "GameCompany", "PriceSnapshot"):
+            assert one(f"SELECT 1 FROM {table} WHERE steam_appid = %s", (APPID,)) is None, table
         print("All checks passed.")
     finally:
         with transaction() as cur:
-            for table in ("PriceSnapshot", "Review", "WatchlistEntry", "GameUpdate", "Game"):
+            for table in ("PriceSnapshot", "Review", "WatchlistEntry", "GameUpdate", "GameGenre", "GameCompany",
+                          "Game"):
                 cur.execute(f"DELETE FROM {table} WHERE steam_appid = %s", (APPID,))
             cur.execute('DELETE FROM "User" WHERE email = %s', (EMAIL,))
 

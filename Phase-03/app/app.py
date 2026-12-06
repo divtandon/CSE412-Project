@@ -1,13 +1,16 @@
 """Games Tracker (CSE 412 Phase 03, Group 40): Flask + psycopg2 on the Phase 02 database."""
 import os
 import secrets
+import threading
 from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from functools import wraps
 
 import psycopg2
+import psycopg2.errorcodes
 from psycopg2.extras import RealDictCursor
+from psycopg2.pool import ThreadedConnectionPool
 from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -26,13 +29,18 @@ DB_CONFIG = dict(
 
 PAGE_SIZE = 25
 SORTS = {  # whitelist: ORDER BY cannot be a query parameter
-    "newest": ("Newest release", "g.release_date DESC NULLS LAST, g.title"),
-    "oldest": ("Oldest release", "g.release_date ASC NULLS LAST, g.title"),
+    # released games first; upcoming games have planned dates, not release dates
+    "newest": ("Newest release", "g.coming_soon, g.release_date DESC NULLS LAST, g.title"),
+    "oldest": ("Oldest release", "g.coming_soon, g.release_date ASC NULLS LAST, g.title"),
+    # upcoming games: announced future dates (soonest first), then dates that have passed, then TBA
+    "upcoming": ("Upcoming: soonest first",
+                 "g.coming_soon DESC, g.release_date < current_date, g.release_date ASC NULLS LAST, g.title"),
     "title": ("Title A-Z", "g.title, g.steam_appid"),
     "score": ("Critic score", "g.critic_score DESC NULLS LAST, g.title"),
-    "price": ("Lowest USD price", "p.sale_price ASC NULLS LAST, g.title"),
-    "discount": ("Biggest USD discount", "p.discount_pct DESC NULLS LAST, g.title"),
+    "price": ("Lowest USD price", "CASE WHEN p.currency = 'USD' THEN p.sale_price END ASC NULLS LAST, g.title"),
+    "discount": ("Biggest discount", "p.discount_pct DESC NULLS LAST, g.title"),
 }
+STATUSES = {"released": "NOT g.coming_soon", "upcoming": "g.coming_soon"}
 
 
 class BadInput(Exception):
@@ -40,20 +48,43 @@ class BadInput(Exception):
 
 
 # --- database helpers ---
+_pool = None
+_pool_lock = threading.Lock()
+
+
+def pool():
+    """Connections are reused between requests instead of opening a new one each time."""
+    global _pool
+    if _pool is None:
+        with _pool_lock:
+            if _pool is None:
+                _pool = ThreadedConnectionPool(1, 20, **DB_CONFIG, cursor_factory=RealDictCursor)
+    return _pool
+
+
 @contextmanager
 def transaction():
-    """One connection per request step: commits on success, rolls back on any error."""
-    conn = psycopg2.connect(**DB_CONFIG, cursor_factory=RealDictCursor)
+    """One transaction: commits on success, rolls back on any error."""
+    p = pool()
+    conn = p.getconn()
+    broken = False
     try:
         with conn, conn.cursor() as cur:
             yield cur
+    except (psycopg2.OperationalError, psycopg2.InterfaceError):
+        broken = True  # e.g. the server restarted; do not hand this connection out again
+        raise
     finally:
-        conn.close()
+        p.putconn(conn, close=broken or bool(conn.closed))
 
 
 def fetch(cur, sql, params=()):
     cur.execute(sql, params)
     return cur.fetchall()
+
+
+def rows_word(count):
+    return f"{count} row{'' if count == 1 else 's'}"
 
 
 def write(sql, params, message, show_sql=True):
@@ -69,10 +100,15 @@ def write(sql, params, message, show_sql=True):
     if count == 0:
         flash("Nothing changed: no matching row.", "err")
         return False
-    flash(f"{message} ({count} row)", "ok")
+    flash(f"{message} ({rows_word(count)})", "ok")
     if show_sql:
         flash(sent[:900], "sql")  # flashes live in a ~4 KB cookie
     return True
+
+
+def like(value):
+    """ILIKE pattern that matches value literally: % and _ in a search are not wildcards."""
+    return "%" + value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
 
 
 # --- form validation ---
@@ -81,6 +117,17 @@ def text(name):
     if "\x00" in value:
         raise BadInput("Text cannot contain null characters.")
     return value or None
+
+
+def whole(name, label):
+    """A whole number, or None when empty. Ranges are left to the database's CHECK constraints."""
+    value = text(name)
+    if value is None:
+        return None
+    digits = value[1:] if value[:1] in "+-" else value
+    if not (digits.isascii() and digits.isdigit()):
+        raise BadInput(f"{label} must be a whole number.")
+    return int(value)
 
 
 def money(name):
@@ -106,20 +153,50 @@ def day(name):
         raise BadInput("Dates must look like YYYY-MM-DD.")
 
 
+# --- display helpers ---
+def nice_date(d):
+    return f"{d:%b} {d.day}, {d.year}"
+
+
+@app.template_global()
+def release_label(game):
+    """How a game's release date reads on the page."""
+    d = game["release_date"]
+    if not game.get("coming_soon"):
+        return nice_date(d) if d else "Date unknown"
+    if d is None:
+        return "Coming soon (date TBA)"
+    if d > date.today():
+        return f"Coming {nice_date(d)}"
+    # planned before the 2025-08-31 snapshot; whether it shipped on time is not recorded
+    return f"Planned for {nice_date(d)}"
+
+
 # --- sessions ---
 @app.before_request
 def load_user():
+    g.user = None
+    if request.endpoint == "static":
+        return
     if request.method == "POST":  # CSRF check for every state-changing request
         sent, expected = request.form.get("csrf", ""), session.get("csrf", "")
         if not expected or not secrets.compare_digest(sent.encode(), expected.encode()):
             abort(400, "The form expired. Reload the page and try again.")
     session.setdefault("csrf", secrets.token_hex(16))
-    g.user = None
     if "user_id" in session:
         with transaction() as cur:
             cur.execute('SELECT user_id, name, email, account_role FROM "User" WHERE user_id = %s',
                         (session["user_id"],))
             g.user = cur.fetchone()
+        if g.user is None:  # the account no longer exists
+            session.pop("user_id")
+
+
+def safe_next(target):
+    """Only redirect to paths on this site after logging in."""
+    if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
+        return target
+    return None
 
 
 def login_required(view):
@@ -127,7 +204,8 @@ def login_required(view):
     def wrapped(*args, **kwargs):
         if not g.user:
             flash("Please log in first.", "err")
-            return redirect(url_for("login"))
+            back = request.full_path if request.query_string else request.path
+            return redirect(url_for("login", next=back if request.method == "GET" else None))
         return view(*args, **kwargs)
     return wrapped
 
@@ -165,6 +243,7 @@ def catalog():
     company = request.args.get("company", "").strip().replace("\x00", "")
     genre = request.args.get("genre", type=int)
     year = request.args.get("year", type=int)
+    status = request.args.get("status") if request.args.get("status") in STATUSES else ""
     discounted = request.args.get("discounted") == "1"
     sort = request.args.get("sort") if request.args.get("sort") in SORTS else "newest"
     page = min(max(request.args.get("page", 1, type=int), 1), 100000)
@@ -172,7 +251,7 @@ def catalog():
     where, params = [], []
     if q:
         where.append("g.title ILIKE %s")
-        params.append(f"%{q}%")
+        params.append(like(q))
     if genre is not None:
         where.append("""EXISTS (SELECT 1 FROM GameGenre gg
                         WHERE gg.steam_appid = g.steam_appid AND gg.genre_id = %s)""")
@@ -181,17 +260,21 @@ def catalog():
         where.append("""EXISTS (SELECT 1 FROM GameCompany gc
                         JOIN Company c ON c.company_id = gc.company_id
                         WHERE gc.steam_appid = g.steam_appid AND c.name ILIKE %s)""")
-        params.append(f"%{company}%")
+        params.append(like(company))
     if year is not None and 1950 <= year <= 2100:
         where.append("g.release_date >= make_date(%s, 1, 1) AND g.release_date < make_date(%s, 1, 1)")
         params += [year, year + 1]
+    if status:
+        where.append(STATUSES[status])
     if discounted:
         where.append("p.discount_pct > 0")
 
-    sql = f"""SELECT g.steam_appid, g.title, g.release_date, g.is_free_to_play, g.critic_score,
-       p.list_price, p.sale_price, p.discount_pct, count(*) OVER () AS total
+    # One latest price per game: USD when recorded, otherwise the game's other currency.
+    sql = f"""SELECT g.steam_appid, g.title, g.release_date, g.coming_soon, g.is_free_to_play, g.critic_score,
+       p.currency, p.list_price, p.sale_price, p.discount_pct, count(*) OVER () AS total
 FROM Game g
-LEFT JOIN v_latest_price p ON p.steam_appid = g.steam_appid AND p.currency = 'USD'
+LEFT JOIN (SELECT DISTINCT ON (steam_appid) * FROM v_latest_price
+           ORDER BY steam_appid, currency <> 'USD', currency) p ON p.steam_appid = g.steam_appid
 {"WHERE " + " AND ".join(where) if where else ""}
 ORDER BY {SORTS[sort][1]}
 LIMIT {PAGE_SIZE} OFFSET %s"""
@@ -201,8 +284,10 @@ LIMIT {PAGE_SIZE} OFFSET %s"""
         games = fetch(cur, sql, params)
         sent = cur.query.decode()
         genres = fetch(cur, "SELECT genre_id, name FROM Genre ORDER BY name")
-    total = games[0]["total"] if games else 0
     filters = {k: v for k, v in request.args.items() if k != "page"}
+    if not games and page > 1:  # past the last page, e.g. after narrowing a search
+        return redirect(url_for("catalog", **filters))
+    total = games[0]["total"] if games else 0
     return render_template("catalog.html", games=games, genres=genres, sorts=SORTS, sort=sort,
                            page=page, total=total, pages=-(-total // PAGE_SIZE), filters=filters,
                            sql=sent)
@@ -230,7 +315,8 @@ def game(appid):
         updates = fetch(cur, """SELECT gu.*, u.name AS author FROM GameUpdate gu
                                 JOIN "User" u ON u.user_id = gu.user_id
                                 WHERE gu.steam_appid = %s ORDER BY gu.published_at DESC NULLS LAST""", (appid,))
-        watch = fetch(cur, "SELECT * FROM WatchlistEntry WHERE user_id = %s AND steam_appid = %s", (uid, appid))
+        watch = uid and fetch(cur, "SELECT * FROM WatchlistEntry WHERE user_id = %s AND steam_appid = %s",
+                              (uid, appid))
     return render_template("game.html", game=found[0], genres=genres, companies=companies,
                            latest=latest, history=history, rating=rating[0] if rating else None,
                            reviews=reviews, updates=updates, watch=watch[0] if watch else None,
@@ -275,6 +361,8 @@ def watch(appid):
 def unwatch(appid):
     write("DELETE FROM WatchlistEntry WHERE user_id = %s AND steam_appid = %s",
           (g.user["user_id"], appid), "Removed from your watchlist")
+    if request.form.get("next") == "game":
+        return back_to_game(appid)
     return redirect(url_for("watchlist"))
 
 
@@ -282,11 +370,14 @@ def unwatch(appid):
 @app.route("/game/<int:appid>/review", methods=["POST"])
 @login_required
 def save_review(appid):
+    rating = whole("rating", "Rating")
+    if rating is None:
+        raise BadInput("Choose a rating from 1 to 5.")
     write("""INSERT INTO Review (user_id, steam_appid, rating, review_text, created_at)
              VALUES (%s, %s, %s, %s, now())
              ON CONFLICT (user_id, steam_appid) DO UPDATE
              SET rating = EXCLUDED.rating, review_text = EXCLUDED.review_text, edited_at = now()""",
-          (g.user["user_id"], appid, text("rating"), text("review_text")), "Review saved")
+          (g.user["user_id"], appid, rating, text("review_text")), "Review saved")
     return back_to_game(appid)
 
 
@@ -325,7 +416,7 @@ def login():
         if user and check_password_hash(user["password_hash"], request.form.get("password", "")):
             session.clear()
             session["user_id"] = user["user_id"]
-            return redirect(url_for("catalog"))
+            return redirect(safe_next(request.args.get("next")) or url_for("catalog"))
         flash("Wrong email or password.", "err")
     return render_template("auth.html", register=False)
 
@@ -370,6 +461,15 @@ def delete_account():
 @app.route("/insights")
 def insights():
     reports = [
+        ("Release status", """SELECT CASE
+           WHEN NOT coming_soon THEN 'Released'
+           WHEN release_date > current_date THEN 'Coming soon, date announced'
+           WHEN release_date IS NOT NULL THEN 'Coming soon, planned date has passed'
+           ELSE 'Coming soon, date to be announced' END AS status,
+       count(*) AS games
+FROM Game
+GROUP BY status
+ORDER BY games DESC"""),
         ("Games by genre", """SELECT ge.name AS genre, count(*) AS games,
        round(avg(g.critic_score), 1) AS avg_critic_score,
        count(*) FILTER (WHERE g.is_free_to_play) AS free_to_play
@@ -388,10 +488,10 @@ GROUP BY c.company_id, c.name
 HAVING count(DISTINCT gc.steam_appid) >= 3
 ORDER BY games DESC, company
 LIMIT 15"""),
-        ("Releases by year", """SELECT EXTRACT(YEAR FROM release_date)::int AS year, count(*) AS games,
+        ("Releases by year (released games only)", """SELECT EXTRACT(YEAR FROM release_date)::int AS year, count(*) AS games,
        round(avg(critic_score), 1) AS avg_critic_score
 FROM Game
-WHERE release_date IS NOT NULL
+WHERE release_date IS NOT NULL AND NOT coming_soon
 GROUP BY year
 ORDER BY year DESC
 LIMIT 15"""),
@@ -414,21 +514,38 @@ LIMIT 10"""),
 
 
 # --- administration ---
+def game_fields():
+    title, release, coming_soon = text("title"), day("release_date"), "coming_soon" in request.form
+    if not title:
+        raise BadInput("Enter a title.")
+    if release and release > date.today() and not coming_soon:
+        raise BadInput("That release date is in the future. Tick “Coming soon” for a game "
+                       "that is not out yet.")
+    return (title, release, "is_free_to_play" in request.form, whole("critic_score", "Critic score"),
+            coming_soon)
+
+
 @app.route("/admin/game/new", methods=["GET", "POST"])
 @app.route("/admin/game/<int:appid>/edit", methods=["GET", "POST"])
 @admin_required
 def game_form(appid=None):
     if request.method == "POST":
-        fields = (text("title"), day("release_date"), "is_free_to_play" in request.form, text("critic_score"))
+        try:
+            fields = game_fields()
+            if appid is None:
+                new_id = text("steam_appid") or ""
+                if not (new_id.isascii() and new_id.isdigit() and 0 < int(new_id) < 2**31):
+                    raise BadInput("Steam app ID must be a positive whole number.")
+        except BadInput as e:  # keep what the administrator typed
+            flash(str(e), "err")
+            return render_template("game_form.html", appid=appid, form=request.form)
         if appid is None:
-            new_id = text("steam_appid") or ""
-            if not (new_id.isascii() and new_id.isdigit() and 0 < int(new_id) < 2**31):
-                raise BadInput("Steam app ID must be a positive whole number.")
-            if write("""INSERT INTO Game (title, release_date, is_free_to_play, critic_score,
+            if write("""INSERT INTO Game (title, release_date, is_free_to_play, critic_score, coming_soon,
                                           steam_appid, imported_at)
-                        VALUES (%s, %s, %s, %s, %s, now())""", (*fields, int(new_id)), "Game added"):
+                        VALUES (%s, %s, %s, %s, %s, %s, now())""", (*fields, int(new_id)), "Game added"):
                 return back_to_game(int(new_id))
-        elif write("""UPDATE Game SET title = %s, release_date = %s, is_free_to_play = %s, critic_score = %s
+        elif write("""UPDATE Game SET title = %s, release_date = %s, is_free_to_play = %s, critic_score = %s,
+                                      coming_soon = %s
                       WHERE steam_appid = %s""", (*fields, appid), "Game updated"):
             return back_to_game(appid)
         return render_template("game_form.html", appid=appid, form=request.form)
@@ -440,13 +557,36 @@ def game_form(appid=None):
     return render_template("game_form.html", appid=appid, form=form)
 
 
+# Catalog data that belongs to a game and goes with it. Reviews and watchlist entries belong
+# to users, so their foreign keys still block the delete.
+GAME_PARTS = ("GameGenre", "GameCompany", "PriceSnapshot", "GameUpdate")
+
+
 @app.route("/admin/game/<int:appid>/delete", methods=["POST"])
 @admin_required
 def delete_game(appid):
-    # foreign keys block this while genres, credits, prices, reviews, etc. still refer to the game
-    if write("DELETE FROM Game WHERE steam_appid = %s", (appid,), "Game deleted"):
-        return redirect(url_for("catalog"))
-    return back_to_game(appid)
+    removed, sent = {}, []
+    try:
+        with transaction() as cur:  # all or nothing: a blocked delete keeps every row
+            for table in GAME_PARTS:
+                cur.execute(f"DELETE FROM {table} WHERE steam_appid = %s", (appid,))
+                removed[table] = cur.rowcount
+            cur.execute("DELETE FROM Game WHERE steam_appid = %s", (appid,))
+            deleted = cur.rowcount
+            sent.append(cur.query.decode())
+    except psycopg2.Error as e:
+        hint = (" Users still have reviews or watchlist entries for this game."
+                if e.pgcode == psycopg2.errorcodes.FOREIGN_KEY_VIOLATION else "")
+        flash(f"The database rejected this change: {e.diag.message_primary or 'database error'}.{hint} "
+              "Nothing was deleted.", "err")
+        return back_to_game(appid)
+    if not deleted:
+        flash("Nothing changed: no matching row.", "err")
+        return back_to_game(appid)
+    also = ", ".join(f"{n} {t}" for t, n in removed.items() if n)
+    flash(f"Game deleted ({rows_word(deleted)}){'; also removed ' + also + ' rows' if also else ''}", "ok")
+    flash(sent[0], "sql")
+    return redirect(url_for("catalog"))
 
 
 @app.route("/admin/game/<int:appid>/price", methods=["POST"])

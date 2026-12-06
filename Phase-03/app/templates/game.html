@@ -5,7 +5,7 @@
 {% set appid = game.steam_appid %}
 <h1>{{ game.title }}</h1>
 <section>
-  <p><b>Steam app ID:</b> {{ appid }} · <b>Released:</b> {{ game.release_date or 'Unknown' }} ·
+  <p><b>Steam app ID:</b> {{ appid }} · <b>{{ 'Release' if game.coming_soon else 'Released' }}:</b> {{ release_label(game) }} ·
      <b>Free to play:</b> {{ 'Yes' if game.is_free_to_play else 'No' }} ·
      <b>Critic score:</b> {{ game.critic_score if game.critic_score is not none else 'Not available' }}</p>
   <p><b>Genres:</b> {{ genres|map(attribute='name')|join(', ') or 'None recorded' }}</p>
@@ -13,7 +13,7 @@
   <p class="muted">Record imported {{ game.imported_at.date() }}.</p>
   {% if admin %}
     <p><a href="{{ url_for('game_form', appid=appid) }}">Edit game</a></p>
-    <form method="post" action="{{ url_for('delete_game', appid=appid) }}" onsubmit="return confirm('Delete this game?')">
+    <form method="post" action="{{ url_for('delete_game', appid=appid) }}" onsubmit="return confirm('Delete this game with its genres, companies, prices and announcements? Games that users have reviewed or saved cannot be deleted.')">
       <input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="danger">Delete game</button>
     </form>
   {% endif %}
@@ -29,6 +29,12 @@
     <label>Currency <input name="target_currency" maxlength="3" size="4" value="{{ watch.target_currency or 'USD' if watch else 'USD' }}"></label>
     <button>{{ 'Update entry' if watch else 'Add to watchlist' }}</button>
   </form>
+  {% if watch %}
+  <form method="post" action="{{ url_for('unwatch', appid=appid) }}" onsubmit="return confirm('Remove this game from your watchlist?')">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}"><input type="hidden" name="next" value="game">
+    <p><button class="danger">Remove from watchlist</button></p>
+  </form>
+  {% endif %}
 </section>
 {% endif %}
 

@@ -65,6 +65,31 @@ SELECT steam_appid, round(avg(rating), 2) AS avg_rating, count(*) AS review_coun
 FROM Review
 GROUP BY steam_appid;
 
+-- 5. Release status. Steam's appdetails marks unreleased games with coming_soon, but
+-- Phase 02 did not keep that flag, so planned dates (some as late as 2034) looked like
+-- release dates. In the Steam Dataset 2025 snapshot (collected 2025-08-31) the coming-soon
+-- games are exactly those with no full date or a date after the snapshot, except nine
+-- released games whose date was missing or written in an unusual format.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                   WHERE table_schema = current_schema() AND table_name = 'game'
+                     AND column_name = 'coming_soon') THEN
+        ALTER TABLE Game ADD COLUMN coming_soon BOOLEAN NOT NULL DEFAULT false;
+        UPDATE Game SET coming_soon = true
+        WHERE (release_date IS NULL OR release_date > date '2025-08-31')
+          AND steam_appid NOT IN (1269260, 1695795, 600130, 48900, 210550,
+                                  3640060, 352280, 252950, 3528880);
+        -- the two of those nine whose dates Phase 02 could not parse
+        UPDATE Game SET release_date = date '2019-10-10'
+        WHERE steam_appid = 600130 AND release_date IS NULL;  -- '10 окт. 2019 г.'
+        UPDATE Game SET release_date = date '2015-07-06'
+        WHERE steam_appid = 252950 AND release_date IS NULL;  -- '6 JUL 2015'
+    END IF;
+END $$;
+
+CREATE INDEX IF NOT EXISTS idx_game_status_date ON Game (coming_soon, release_date);
+
 COMMIT;
 
 ANALYZE;

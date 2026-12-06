@@ -4,7 +4,7 @@ A Flask web application that uses the PostgreSQL database from Phase 02.
 
 ## Features
 
-- Search the catalog by title, genre, company and release year; sort by date, title, critic score, price or discount
+- Search the catalog by title, genre, company, release year and release status (released or coming soon); sort by date, upcoming release, title, critic score, price or discount
 - Game pages with genres, companies, price history, reviews and update announcements
 - Register, log in and delete your own account
 - Watchlist with notes and target prices; shows which games have reached the target
@@ -68,3 +68,4 @@ Database settings can be changed with the environment variables `PGDATABASE`, `P
 - Unique index on `lower(email)` and three-letter currency checks
 - Views `v_latest_price` and `v_game_rating`
 - Indexes on columns used for joins and filters
+- `Game.coming_soon`, Steam's flag for games that were not released when the data was collected (1,203 of the 5,000). Their dates are planned dates, so the app shows them as "Coming soon" instead of as release dates. It also fills in two release dates that Phase 02 could not read.
