@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Game catalog</h1>
+<section>
+  <form class="row" method="get">
+    <label>Title <input name="q" value="{{ request.args.get('q', '') }}"></label>
+    <label>Genre
+      <select name="genre"><option value="">Any</option>
+        {% for ge in genres %}<option value="{{ ge.genre_id }}" {{ 'selected' if request.args.get('genre') == ge.genre_id|string }}>{{ ge.name }}</option>{% endfor %}
+      </select>
+    </label>
+    <label>Developer or publisher <input name="company" value="{{ request.args.get('company', '') }}"></label>
+    <label>Release year <input type="number" name="year" min="1950" max="2100" value="{{ request.args.get('year', '') }}"></label>
+    <label>Sort by
+      <select name="sort">{% for key, s in sorts.items() %}<option value="{{ key }}" {{ 'selected' if sort == key }}>{{ s[0] }}</option>{% endfor %}</select>
+    </label>
+    <label class="check"><input type="checkbox" name="discounted" value="1" {{ 'checked' if request.args.get('discounted') }}> Discounted only</label>
+    <button>Search</button>
+    <a href="{{ url_for('catalog') }}">Clear</a>
+  </form>
+</section>
+<section>
+  <p>{% if games %}{{ total }} games found. Page {{ page }} of {{ pages }}.{% else %}No games on this page match.{% endif %}</p>
+  <table>
+    <tr><th>Title</th><th>Released</th><th>Critic score</th><th>USD price</th><th>Discount</th></tr>
+    {% for x in games %}
+    <tr>
+      <td><a href="{{ url_for('game', appid=x.steam_appid) }}">{{ x.title }}</a></td>
+      <td>{{ x.release_date or 'Unknown' }}</td>
+      <td>{{ x.critic_score if x.critic_score is not none else '-' }}</td>
+      <td>{% if x.sale_price is not none %}${{ x.sale_price }}{% elif x.is_free_to_play %}Free to play{% else %}-{% endif %}</td>
+      <td>{{ x.discount_pct ~ '%' if x.discount_pct else '-' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p>
+    {% if page > 1 %}<a href="{{ url_for('catalog', page=page - 1, **filters) }}">Previous</a>{% endif %}
+    {% if page < pages %}<a href="{{ url_for('catalog', page=page + 1, **filters) }}">Next</a>{% endif %}
+  </p>
+  <details><summary class="muted">SQL behind this list</summary><pre>{{ sql }}</pre></details>
+</section>
+{% endblock %}

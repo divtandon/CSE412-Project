@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Account{% endblock %}
+{% block content %}
+<h1>Your account</h1>
+<section><p><b>Name:</b> {{ g.user.name }}<br><b>Email:</b> {{ g.user.email }}<br><b>Role:</b> {{ g.user.account_role }}</p></section>
+<section>
+  <h2>Delete account</h2>
+  <p>This permanently removes your account, watchlist, and reviews. Announcements you entered as an administrator move to another administrator.</p>
+  <form class="row" method="post" action="{{ url_for('delete_account') }}" onsubmit="return confirm('Delete your account permanently?')">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label>Confirm your password <input type="password" name="password" required></label>
+    <button class="danger">Delete my account</button>
+  </form>
+</section>
+{% endblock %}

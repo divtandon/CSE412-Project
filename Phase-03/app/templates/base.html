@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Catalog{% endblock %} · Games Tracker</title>
+<style>
+  body { font-family: Arial, sans-serif; margin: 0; background: #f4f5f7; color: #1c2430; }
+  header { background: #1c2b45; padding: 10px 20px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; }
+  header a { color: #fff; text-decoration: none; }
+  header .brand { font-weight: bold; font-size: 20px; margin-right: 8px; }
+  header .right { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px 20px 40px; }
+  section { background: #fff; border: 1px solid #d5d9e0; border-radius: 6px; padding: 12px 16px; margin-bottom: 16px; overflow-x: auto; }
+  h1 { font-size: 24px; } h2 { font-size: 18px; margin-top: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border-bottom: 1px solid #e0e3e8; padding: 6px 8px; text-align: left; vertical-align: top; }
+  form.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  label { display: inline-flex; flex-direction: column; font-size: 13px; gap: 3px; }
+  label.check { flex-direction: row; align-items: center; }
+  input, select, textarea { padding: 6px; border: 1px solid #aab; border-radius: 4px; font: inherit; }
+  button { padding: 6px 14px; border: 0; border-radius: 4px; background: #2456b3; color: #fff; cursor: pointer; font: inherit; }
+  button.danger { background: #a52a2a; }
+  td form { display: inline; }
+  .flash { padding: 8px 12px; border-radius: 4px; margin-bottom: 8px; }
+  .ok { background: #dff3e3; color: #14532d; } .err { background: #fde2e2; color: #7f1d1d; }
+  pre { background: #eceef2; padding: 8px; white-space: pre-wrap; font-size: 12px; border-radius: 4px; }
+  .muted { color: #5b6473; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="{{ url_for('catalog') }}">Games Tracker</a>
+  <a href="{{ url_for('catalog') }}">Catalog</a>
+  <a href="{{ url_for('insights') }}">Insights</a>
+  {% if g.user %}<a href="{{ url_for('watchlist') }}">My watchlist</a>{% endif %}
+  {% if g.user and g.user.account_role == 'admin' %}<a href="{{ url_for('game_form') }}">Add game</a>{% endif %}
+  <div class="right">
+    {% if g.user %}
+      <a href="{{ url_for('account') }}">{{ g.user.name }} ({{ g.user.account_role }})</a>
+      <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button>Log out</button></form>
+    {% else %}
+      <a href="{{ url_for('login') }}">Log in</a><a href="{{ url_for('register') }}">Register</a>
+    {% endif %}
+  </div>
+</header>
+<main>
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    {% if category == 'sql' %}<p class="muted">SQL sent to PostgreSQL:</p><pre>{{ message }}</pre>
+    {% else %}<div class="flash {{ category }}" role="status">{{ message }}</div>{% endif %}
+  {% endfor %}
+  {% block content %}{% endblock %}
+  <p class="muted">Catalog and prices come from Steam Dataset 2025, a historical snapshot (CC BY 4.0). They are not current store prices.</p>
+</main>
+</body>
+</html>

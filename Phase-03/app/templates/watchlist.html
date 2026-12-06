@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}My watchlist{% endblock %}
+{% block content %}
+<h1>My watchlist</h1>
+<section>
+  <p>{% if met %}<a href="{{ url_for('watchlist') }}">Show all entries</a>{% else %}<a href="{{ url_for('watchlist', met=1) }}">Show only games that meet my target price</a>{% endif %}</p>
+  <table>
+    <tr><th>Game</th><th>Notes</th><th>Target</th><th>Latest recorded price</th><th>Target met?</th><th></th></tr>
+    {% for w in rows %}
+    <tr>
+      <td><a href="{{ url_for('game', appid=w.steam_appid) }}">{{ w.title }}</a></td>
+      <td>{{ w.notes or '' }}</td>
+      <td>{% if w.target_price is not none %}{{ w.target_price }} {{ w.target_currency }}{% else %}-{% endif %}</td>
+      <td>{% if w.sale_price is not none %}{{ w.sale_price }} {{ w.price_currency }}{% else %}No record{% endif %}</td>
+      <td>{% if w.meets_target %}<span class="ok">Yes</span>{% elif w.meets_target is false %}No{% else %}-{% endif %}</td>
+      <td>
+        <form method="post" action="{{ url_for('unwatch', appid=w.steam_appid) }}" onsubmit="return confirm('Remove this game?')">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="danger">Remove</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}<tr><td colspan="6">No entries to show. Open a game to add one.</td></tr>{% endfor %}
+  </table>
+  <details><summary class="muted">SQL behind this list</summary><pre>{{ sql }}</pre></details>
+</section>
+{% endblock %}

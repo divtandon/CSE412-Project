@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Insights{% endblock %}
+{% block content %}
+<h1>Catalog insights</h1>
+<p>Every table below is calculated by a query when the page loads.</p>
+{% for title, sql, rows in results %}
+<section>
+  <h2>{{ title }}</h2>
+  {% if rows %}
+  <table>
+    <tr>{% for c in rows[0].keys() %}<th>{{ c.replace('_', ' ')|capitalize }}</th>{% endfor %}</tr>
+    {% for row in rows %}<tr>{% for v in row.values() %}<td>{{ v if v is not none else '-' }}</td>{% endfor %}</tr>{% endfor %}
+  </table>
+  {% else %}<p>No data.</p>{% endif %}
+  <details><summary class="muted">SQL</summary><pre>{{ sql }}</pre></details>
+</section>
+{% endfor %}
+{% endblock %}

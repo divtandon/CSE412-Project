@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}{{ game.title }}{% endblock %}
+{% block content %}
+{% set admin = g.user and g.user.account_role == 'admin' %}
+{% set appid = game.steam_appid %}
+<h1>{{ game.title }}</h1>
+<section>
+  <p><b>Steam app ID:</b> {{ appid }} · <b>Released:</b> {{ game.release_date or 'Unknown' }} ·
+     <b>Free to play:</b> {{ 'Yes' if game.is_free_to_play else 'No' }} ·
+     <b>Critic score:</b> {{ game.critic_score if game.critic_score is not none else 'Not available' }}</p>
+  <p><b>Genres:</b> {{ genres|map(attribute='name')|join(', ') or 'None recorded' }}</p>
+  <p><b>Companies:</b> {% for c in companies %}{{ c.name }} ({{ c.company_role }}){{ ', ' if not loop.last }}{% else %}None recorded{% endfor %}</p>
+  <p class="muted">Record imported {{ game.imported_at.date() }}.</p>
+  {% if admin %}
+    <p><a href="{{ url_for('game_form', appid=appid) }}">Edit game</a></p>
+    <form method="post" action="{{ url_for('delete_game', appid=appid) }}" onsubmit="return confirm('Delete this game?')">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="danger">Delete game</button>
+    </form>
+  {% endif %}
+</section>
+
+{% if g.user %}
+<section>
+  <h2>{{ 'In your watchlist' if watch else 'Add to your watchlist' }}</h2>
+  <form class="row" method="post" action="{{ url_for('watch', appid=appid) }}">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label>Private notes <input name="notes" maxlength="500" value="{{ watch.notes or '' if watch }}"></label>
+    <label>Target price <input type="number" name="target_price" min="0" step="0.01" value="{{ watch.target_price if watch and watch.target_price is not none }}"></label>
+    <label>Currency <input name="target_currency" maxlength="3" size="4" value="{{ watch.target_currency or 'USD' if watch else 'USD' }}"></label>
+    <button>{{ 'Update entry' if watch else 'Add to watchlist' }}</button>
+  </form>
+</section>
+{% endif %}
+
+<section>
+  <h2>Prices</h2>
+  {% for p in latest %}<p><b>Latest {{ p.currency }}:</b> {{ p.sale_price }} (list {{ p.list_price }}, {{ p.discount_pct }}% off)</p>{% else %}<p>No price records.</p>{% endfor %}
+  {% if history %}
+  <table>
+    <tr><th>Observed</th><th>Currency</th><th>List</th><th>Sale</th><th>Source</th>{% if admin %}<th></th>{% endif %}</tr>
+    {% for p in history %}
+    <tr>
+      <td>{{ p.observed_at.date() if p.observed_at else 'Snapshot, date unknown' }}</td>
+      <td>{{ p.currency }}</td><td>{{ p.list_price }}</td><td>{{ p.sale_price }}</td><td>{{ p.source }}</td>
+      {% if admin %}<td>
+        <form method="post" action="{{ url_for('delete_price', appid=appid, price_id=p.price_id) }}" onsubmit="return confirm('Delete this price?')">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="danger">Delete</button>
+        </form>
+      </td>{% endif %}
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  {% if admin %}
+  <h2>Add a price observation</h2>
+  <form class="row" method="post" action="{{ url_for('add_price', appid=appid) }}">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label>Currency <input name="currency" value="USD" maxlength="3" size="4" required></label>
+    <label>List price <input type="number" name="list_price" min="0" step="0.01" required></label>
+    <label>Sale price <input type="number" name="sale_price" min="0" step="0.01" required></label>
+    <label>Source <input name="source" maxlength="255" required></label>
+    <label>Observed on <input type="date" name="observed_at"></label>
+    <button>Add price</button>
+  </form>
+  {% endif %}
+</section>
+
+<section>
+  <h2>Community reviews</h2>
+  <p>{% if rating %}Average {{ rating.avg_rating }} / 5 from {{ rating.review_count }} review(s).{% else %}No reviews yet.{% endif %}</p>
+  {% if g.user %}
+  <form class="row" method="post" action="{{ url_for('save_review', appid=appid) }}">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label>Rating (1-5) <input type="number" name="rating" min="1" max="5" required value="{{ mine.rating if mine }}"></label>
+    <label>Review (optional) <textarea name="review_text" rows="2" cols="50" maxlength="2000">{{ mine.review_text or '' if mine }}</textarea></label>
+    <button>{{ 'Update my review' if mine else 'Post review' }}</button>
+  </form>
+  {% endif %}
+  <table>
+    {% for r in reviews %}
+    <tr>
+      <td><b>{{ r.name }}</b></td><td>{{ r.rating }}/5</td><td>{{ r.review_text or '' }}</td>
+      <td class="muted">{{ r.created_at.date() }}{% if r.edited_at %} (edited {{ r.edited_at.date() }}){% endif %}</td>
+      <td>{% if g.user and (admin or r.user_id == g.user.user_id) %}
+        <form method="post" action="{{ url_for('delete_review', appid=appid, review_id=r.review_id) }}" onsubmit="return confirm('Delete this review?')">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="danger">Delete</button>
+        </form>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section>
+  <h2>Update announcements</h2>
+  {% for u in updates %}
+    <p><b>{{ u.title }}</b>
+      <span class="muted">{{ u.published_at.date() if u.published_at else 'Date unknown' }}, entered by {{ u.author }}</span>
+      <br>{{ u.summary or '' }}
+      {% if u.source_url and (u.source_url.startswith('http://') or u.source_url.startswith('https://')) %}
+        <br><a href="{{ u.source_url }}" rel="noopener noreferrer">Source</a>
+      {% endif %}</p>
+    {% if admin %}
+    <form method="post" action="{{ url_for('delete_update', appid=appid, update_id=u.update_id) }}" onsubmit="return confirm('Delete this announcement?')">
+      <input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="danger">Delete announcement</button>
+    </form>
+    {% endif %}
+  {% else %}<p>No announcements.</p>{% endfor %}
+  {% if admin %}
+  <h2>Add an announcement</h2>
+  <form class="row" method="post" action="{{ url_for('add_update', appid=appid) }}">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    <label>Title <input name="title" maxlength="255" required></label>
+    <label>Summary <textarea name="summary" rows="2" cols="40"></textarea></label>
+    <label>Published on <input type="date" name="published_at"></label>
+    <label>Source URL <input type="url" name="source_url"></label>
+    <button>Add announcement</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

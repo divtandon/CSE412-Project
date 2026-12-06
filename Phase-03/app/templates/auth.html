@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Register' if register else 'Log in' }}{% endblock %}
+{% block content %}
+<h1>{{ 'Create an account' if register else 'Log in' }}</h1>
+<section>
+  <form class="row" method="post">
+    <input type="hidden" name="csrf" value="{{ session.csrf }}">
+    {% if register %}<label>Name <input name="name" maxlength="255" required value="{{ request.form.get('name', '') }}"></label>{% endif %}
+    <label>Email <input type="email" name="email" maxlength="255" required value="{{ request.form.get('email', '') }}"></label>
+    <label>Password <input type="password" name="password" required {% if register %}minlength="8"{% endif %}></label>
+    <button>{{ 'Register' if register else 'Log in' }}</button>
+  </form>
+</section>
+{% endblock %}
