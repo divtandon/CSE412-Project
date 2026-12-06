@@ -49,7 +49,11 @@ def main():
         assert f"<td>{date.today().year + 1}</td>" not in insights, "future year in releases by year"
 
         # default order is most popular; adult-only games are hidden unless asked for
-        top = one("SELECT steam_appid FROM Game WHERE NOT is_adult ORDER BY recommendations DESC NULLS LAST, title LIMIT 1")
+        top = one("""SELECT g.steam_appid FROM Game g
+                     LEFT JOIN (SELECT replaced_by, max(recommendations) AS r FROM Game
+                                WHERE replaced_by IS NOT NULL GROUP BY replaced_by) o ON o.replaced_by = g.steam_appid
+                     WHERE NOT g.is_adult AND g.replaced_by IS NULL
+                     ORDER BY GREATEST(g.recommendations, o.r) DESC NULLS LAST, g.delisted, g.title LIMIT 1""")
         grid = user.get("/?sort=popular").data.decode().split('class="game-grid"', 1)[1]
         assert re.search(r'href="/game/(\d+)"', grid).group(1) == str(top), "most popular game first"
         adult = one("SELECT steam_appid FROM Game WHERE is_adult ORDER BY recommendations DESC NULLS LAST LIMIT 1")
@@ -109,6 +113,24 @@ def main():
         assert one("SELECT coming_soon FROM Game WHERE steam_appid = %s", (APPID,)) is True
         assert b"Coming " in admin.get(f"/game/{APPID}").data
         post(admin, f"/admin/game/{APPID}/edit", title="Self Check 2", critic_score="90")
+
+        # a game replaced by a newer version: hidden when browsing, found by search, points to the new one
+        post(admin, f"/admin/game/{APPID}/edit", title="Self Check 2", critic_score="90", release_date="1951-01-01")
+        assert f'/game/{APPID}"' in user.get("/?year=1951").data.decode()
+        r = post(admin, f"/admin/game/{APPID}/edit", title="Self Check 2", critic_score="90", replaced_by=str(APPID))
+        assert b"database rejected" in r.data, "a game cannot replace itself"
+        post(admin, f"/admin/game/{APPID}/edit", title="Self Check 2", critic_score="90", replaced_by=str(top),
+             release_date="1951-01-01")
+        assert one("SELECT delisted FROM Game WHERE steam_appid = %s", (APPID,)) is True
+        page = user.get(f"/game/{APPID}").data.decode()
+        assert "No longer sold" in page and f'href="/game/{top}"' in page
+        assert "Self Check 2" in user.get(f"/game/{top}").data.decode(), "the new version lists what it replaces"
+        assert f'/game/{APPID}"' in user.get("/?q=self+check+2").data.decode()
+        assert f'/game/{APPID}"' not in user.get("/?year=1951").data.decode(), "hidden when browsing"
+        r = post(admin, f"/admin/game/{APPID}/edit", title="Self Check 2", critic_score="90", replaced_by="2147483647")
+        assert b"database rejected" in r.data, "replacement must be a game in the catalog"
+        post(admin, f"/admin/game/{APPID}/edit", title="Self Check 2", critic_score="90")
+        assert one("SELECT delisted OR replaced_by IS NOT NULL FROM Game WHERE steam_appid = %s", (APPID,)) is False
         post(admin, f"/admin/game/{APPID}/price", currency="usd", list_price="20", sale_price="10",
              source="self check", observed_at="2025-01-01")
         r = post(admin, f"/admin/game/{APPID}/price", currency="USD", list_price="1", sale_price="2", source="x")

@@ -12,6 +12,8 @@
   {% if x.sale_price is not none %}
     {% if x.discount_pct and x.discount_pct > 0 %}<span class="badge discount">-{{ x.discount_pct }}%</span><s>{{ money_text(x.list_price, x.currency) }}</s>{% endif %}
     <span class="now">{{ money_text(x.sale_price, x.currency) }}</span>
+  {% elif x.delisted %}
+    <span class="none">No longer sold</span>
   {% elif x.is_free_to_play %}
     <span class="now">Free</span>
   {% else %}
@@ -37,7 +39,7 @@
 <article class="game-card">
   {{ cover(x) }}
   <div class="cover-badges">
-    <span>{% if x.is_adult %}<span class="badge bad">18+</span> {% endif %}{% if x.coming_soon %}<span class="badge upcoming">Coming soon</span>{% elif x.is_free_to_play %}<span class="badge free">Free to play</span>{% endif %}</span>
+    <span>{% if x.is_adult %}<span class="badge bad">18+</span> {% endif %}{% if x.delisted %}<span class="badge">No longer sold</span>{% elif x.coming_soon %}<span class="badge upcoming">Coming soon</span>{% elif x.is_free_to_play %}<span class="badge free">Free to play</span>{% endif %}</span>
     {{ score(x.critic_score) }}
   </div>
   <div class="body">

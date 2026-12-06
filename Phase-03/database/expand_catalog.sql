@@ -125,6 +125,27 @@ SET steam_appid = pick.steam_appid
 FROM bad JOIN pick ON pick.n = bad.n * 5 + 2
 WHERE r.review_id = bad.review_id;
 
+-- 10. Games no longer sold. A publisher can take a game off the Steam store and sell a new version
+-- instead: owners keep the old one, but nobody can buy it. replaced_by points to the version sold
+-- now (a foreign key to Game itself), so the app can hide the old game when browsing, rank the new
+-- one with the old one's popularity, and send visitors to it.
+ALTER TABLE Game ADD COLUMN IF NOT EXISTS delisted BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE Game ADD COLUMN IF NOT EXISTS replaced_by INTEGER;
+ALTER TABLE Game DROP CONSTRAINT IF EXISTS game_replaced_by_fkey;
+ALTER TABLE Game ADD CONSTRAINT game_replaced_by_fkey
+    FOREIGN KEY (replaced_by) REFERENCES Game (steam_appid) ON DELETE SET NULL;
+ALTER TABLE Game DROP CONSTRAINT IF EXISTS game_replaced_by_check;
+ALTER TABLE Game ADD CONSTRAINT game_replaced_by_check
+    CHECK (replaced_by IS NULL OR (delisted AND replaced_by <> steam_appid));
+CREATE INDEX IF NOT EXISTS idx_game_replaced_by ON Game (replaced_by) WHERE replaced_by IS NOT NULL;
+
+-- Unlisted by Rockstar: GTA V Legacy (2025, for GTA V Enhanced) and Episodes from Liberty City
+-- (2020, now part of GTA IV: The Complete Edition).
+UPDATE Game SET delisted = true, replaced_by = 3240220
+WHERE steam_appid = 271590 AND EXISTS (SELECT 1 FROM Game WHERE steam_appid = 3240220);
+UPDATE Game SET delisted = true, replaced_by = 12210
+WHERE steam_appid = 12220 AND EXISTS (SELECT 1 FROM Game WHERE steam_appid = 12210);
+
 COMMIT;
 
 ANALYZE;

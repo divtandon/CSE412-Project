@@ -24,6 +24,7 @@
       {% elif w.target_price is none %}<span class="badge">No target set</span>
       {% else %}<span class="badge">No {{ w.price_currency }} price recorded</span>{% endif %}
       {% if w.coming_soon %}<span class="badge upcoming">{{ release_label(w) }}</span>{% endif %}
+      {% if w.delisted %}<span class="badge warn">No longer sold</span>{% if w.replaced_by %} <a class="small" href="{{ url_for('game', appid=w.replaced_by) }}">Now sold as {{ w.replacement_title }} →</a>{% endif %}{% endif %}
       <div class="watch-nums">
         <span><b>Target</b>{{ money_text(w.target_price, w.target_currency) if w.target_price is not none else '—' }}</span>
         <span><b>Best price</b>{{ money_text(w.sale_price, w.price_currency) if w.sale_price is not none else '—' }}{% if w.store_name %} <small class="muted">at {% if w.store_url %}<a href="{{ w.store_url }}" rel="noopener noreferrer" target="_blank">{{ w.store_name }} ↗</a>{% else %}{{ w.store_name }}{% endif %}</small>{% endif %}</span>

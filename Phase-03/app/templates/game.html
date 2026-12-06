@@ -15,6 +15,7 @@
         {{ release_badge(game) }}
         {% if game.is_free_to_play %}<span class="badge free">Free to play</span>{% endif %}
         {% if game.is_adult %}<span class="badge bad">Adult only</span>{% endif %}
+        {% if game.delisted %}<span class="badge warn">No longer sold</span>{% endif %}
         {% if game.recommendations %}<span class="badge" title="{{ '{:,}'.format(game.recommendations) }} Steam recommendations">👍 {{ game.recommendations|compact }} recommendations</span>{% endif %}
         {% if game.critic_score is not none %}{{ score(game.critic_score) }}<span class="muted small">critic score</span>{% endif %}
       </div>
@@ -46,6 +47,16 @@
   <div>
     <section class="card" aria-labelledby="prices">
       <div class="card-head"><h2 id="prices">Prices</h2><span class="muted small">Steam app {{ appid }}</span></div>
+      {% if game.delisted %}
+      <div class="notice">
+        <p><b>No longer sold.</b> The publisher took this game off the Steam store; people who bought it can still play it.
+          {% if replacement %}It is sold now as <a href="{{ url_for('game', appid=replacement.steam_appid) }}">{{ replacement.title }}</a>.{% endif %}</p>
+        {% if replacement %}<a class="btn" href="{{ url_for('game', appid=replacement.steam_appid) }}">Get {{ replacement.title }}{% if replacement.sale_price is not none %}, from {{ money_text(replacement.sale_price, replacement.currency) }}{% endif %} →</a>{% endif %}
+      </div>
+      {% endif %}
+      {% if replaces %}
+      <p class="muted small">Replaces {% for r in replaces %}<a href="{{ url_for('game', appid=r.steam_appid) }}">{{ r.title }}</a>{% if r.recommendations %} ({{ r.recommendations|compact }} recommendations){% endif %}{{ ', ' if not loop.last }}{% endfor %}, which is no longer sold.</p>
+      {% endif %}
       {% if main_price %}
         <div class="price-big">
           {% if main_price.discount_pct > 0 %}<span class="badge discount">-{{ main_price.discount_pct }}%</span>{% endif %}
@@ -72,7 +83,7 @@
         {% endif %}
       {% elif game.is_free_to_play %}
         <div class="price-big"><span class="now">Free to play</span></div>
-      {% else %}
+      {% elif not game.delisted %}
         <p class="muted">No price records for this game.</p>
       {% endif %}
       {% if history %}

@@ -7,6 +7,7 @@ A Flask web application that uses the PostgreSQL database from Phase 02. The cat
 - Search the catalog by title, genre, company, release year and release status (released or coming soon); sort by best match, popularity, date, upcoming release, title, critic score, price or discount
 - Forgiving title search: punctuation, accents, spacing and word order do not matter ("repo" finds R.E.P.O., "gate baldur" finds Baldur's Gate 3), abbreviations work ("gta", "cs2", "rdr"), typos get "Did you mean" suggestions, and the header search box suggests games while you type
 - Adult-only games are hidden unless the visitor chooses to include them
+- Games taken off the Steam store and replaced by a new version (GTA V Legacy → GTA V Enhanced) are hidden when browsing, marked "No longer sold" and point to the version sold now, which ranks with the old version's popularity; administrators can record this in the game form
 - Game pages with cover art, description, genres, companies, price history, reviews and update announcements
 - Price comparison across stores: for 545 of the most popular paid games, current prices from 13 PC game stores (Steam, GOG, Fanatical, Green Man Gaming and others). Each game page lists where to buy with the best price marked, and catalog cards show the cheapest store
 - Register, log in and delete your own account
@@ -89,6 +90,7 @@ Phase 02 loaded a random sample of 5,000 games, so most well-known games were mi
 - Developers and publishers are merged into `Company` by name, as in Phase 02; localized genre names are translated to the existing English `Genre` rows
 - A second `PriceSnapshot` observation from September 2025, so games in both snapshots have price history
 - Indexes for the popularity sort and the adult filter
+- `Game.delisted` and `Game.replaced_by` (a foreign key to `Game` itself) for games no longer sold; a `CHECK` makes sure only a delisted game has a replacement and never itself. Set for GTA V Legacy (→ GTA V Enhanced) and Episodes from Liberty City (→ GTA IV: The Complete Edition)
 
 The script is only needed to rebuild `database/expansion/`; the dump already contains the result. The full dataset is not stored in the repository because of its size.
 

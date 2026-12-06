@@ -30,12 +30,15 @@ DB_CONFIG = dict(
 PAGE_SIZE = 25
 SORTS = {  # whitelist: ORDER BY cannot be a query parameter
     # only offered with a title search: exact title, then titles starting with the search,
-    # then titles with a word starting with it, then the rest; popular games first in each group
+    # then titles with a word starting with it, then the rest; in each group games still sold
+    # come before unlisted ones, then popular games first
     "relevance": ("Best match", """CASE WHEN g.title_key = search_key(%(q)s) THEN 0
                     WHEN g.title_key LIKE search_key(%(q)s) || '%%' THEN 1
                     WHEN g.title_words LIKE '%% ' || search_key(%(first)s) || '%%' THEN 2
-                    ELSE 3 END, g.recommendations DESC NULLS LAST, g.title"""),
-    "popular": ("Most popular", "g.recommendations DESC NULLS LAST, g.title"),
+                    ELSE 3 END, g.delisted, GREATEST(g.recommendations, old.recommendations) DESC NULLS LAST,
+                    g.title"""),
+    # a game that replaced an unlisted one also counts the old version's recommendations (POPULARITY_JOIN)
+    "popular": ("Most popular", "GREATEST(g.recommendations, old.recommendations) DESC NULLS LAST, g.delisted, g.title"),
     # released games first; upcoming games have planned dates, not release dates
     "newest": ("Newest release", "g.coming_soon, g.release_date DESC NULLS LAST, g.title"),
     "oldest": ("Oldest release", "g.coming_soon, g.release_date ASC NULLS LAST, g.title"),
@@ -139,6 +142,11 @@ def title_matches(words, params):
                 OR g.title_initials LIKE search_key(%(w{i})s) || '%%')""")
     return conditions
 
+
+# Recommendations of the unlisted game(s) a game replaced, e.g. GTA V Legacy's for GTA V Enhanced,
+# so the version sold now ranks where the old one did. Needed by the relevance and popular sorts.
+POPULARITY_JOIN = """LEFT JOIN (SELECT replaced_by, max(recommendations) AS recommendations FROM Game
+           WHERE replaced_by IS NOT NULL GROUP BY replaced_by) old ON old.replaced_by = g.steam_appid"""
 
 # Price columns for a game card: the best current price, where it is, and how many stores were compared.
 CARD_PRICE = """p.currency, p.list_price, p.sale_price, p.discount_pct, st.name AS store_name,
@@ -385,12 +393,15 @@ def catalog():
         where.append("p.discount_pct > 0")
     if not adult:  # adult-only games are hidden unless the visitor asks for them
         where.append("NOT g.is_adult")
+    if not q:  # games replaced by a newer version are only found by searching for them
+        where.append("g.replaced_by IS NULL")
 
     # One latest price per game: USD when recorded, otherwise the game's other currency.
     sql = f"""SELECT g.steam_appid, g.title, g.release_date, g.coming_soon, g.is_free_to_play, g.critic_score,
-       g.header_image, g.recommendations, g.is_adult, {CARD_PRICE}, r.avg_rating, r.review_count,
+       g.header_image, g.recommendations, g.is_adult, g.delisted, {CARD_PRICE}, r.avg_rating, r.review_count,
        count(*) OVER () AS total
 FROM Game g
+{POPULARITY_JOIN}
 LEFT JOIN (SELECT DISTINCT ON (steam_appid) * FROM v_latest_price
            ORDER BY steam_appid, currency <> 'USD', currency) p ON p.steam_appid = g.steam_appid
 LEFT JOIN Store st ON st.store_id = p.store_id
@@ -423,6 +434,7 @@ LIMIT {PAGE_SIZE} OFFSET %(offset)s"""
                                     ON p.steam_appid = g.steam_appid AND p.currency = 'USD'
                                LEFT JOIN Store st ON st.store_id = p.store_id
                                WHERE g.critic_score IS NOT NULL AND NOT g.coming_soon AND NOT g.is_adult
+                                 AND NOT g.delisted
                                ORDER BY g.critic_score DESC, g.recommendations DESC NULLS LAST, g.title
                                LIMIT 10""")),
                 ("Deals on popular games", "Biggest USD discounts at any store, on games with 1,000+ recommendations",
@@ -431,7 +443,7 @@ LIMIT {PAGE_SIZE} OFFSET %(offset)s"""
                                FROM v_latest_price p JOIN Game g ON g.steam_appid = p.steam_appid
                                JOIN Store st ON st.store_id = p.store_id
                                WHERE p.currency = 'USD' AND p.discount_pct > 0 AND NOT g.coming_soon
-                                 AND NOT g.is_adult AND g.recommendations >= 1000
+                                 AND NOT g.is_adult AND NOT g.delisted AND g.recommendations >= 1000
                                ORDER BY p.discount_pct DESC, g.recommendations DESC, g.title LIMIT 10""")),
             ]
     if not games and page > 1:  # past the last page, e.g. after narrowing a search
@@ -451,14 +463,18 @@ def suggest():
         return jsonify([])
     params = {"q": q, "first": words[0]}
     with transaction() as cur:
-        rows = fetch(cur, f"""SELECT steam_appid, title, release_date, coming_soon, header_image
-                              FROM Game g WHERE NOT g.is_adult AND {" AND ".join(title_matches(words, params))}
+        rows = fetch(cur, f"""SELECT g.steam_appid, g.title, g.release_date, g.coming_soon, g.header_image,
+                                     g.delisted
+                              FROM Game g {POPULARITY_JOIN}
+                              WHERE NOT g.is_adult AND {" AND ".join(title_matches(words, params))}
                               ORDER BY {SORTS["relevance"][1]} LIMIT 6""", params)
         fuzzy = not rows
         if fuzzy:  # nothing contains the words: offer the closest titles instead
             rows = similar_titles(cur, q, adult=False)
     return jsonify([{"title": r["title"], "url": url_for("game", appid=r["steam_appid"]),
-                     "image": cover_url(r), "release": release_label(r), "fuzzy": fuzzy} for r in rows])
+                     "image": cover_url(r), "fuzzy": fuzzy,
+                     "release": release_label(r) + (" · No longer sold" if r.get("delisted") else "")}
+                    for r in rows])
 
 
 @app.route("/game/<int:appid>")
@@ -487,6 +503,13 @@ def game(appid):
                                 ORDER BY p.currency, p.observed_at DESC NULLS LAST, st.name, p.price_id DESC""",
                           (appid,))
         stores = g.user and g.user["account_role"] == "admin" and fetch(cur, "SELECT * FROM Store ORDER BY name")
+        # the version sold now, if this one was unlisted; and the unlisted versions this one replaced
+        replacement = fetch(cur, """SELECT g.*, p.sale_price, p.currency, st.name AS store_name FROM Game g
+                                    LEFT JOIN v_latest_price p ON p.steam_appid = g.steam_appid AND p.currency = 'USD'
+                                    LEFT JOIN Store st ON st.store_id = p.store_id
+                                    WHERE g.steam_appid = %s""", (found[0]["replaced_by"],))
+        replaces = fetch(cur, "SELECT steam_appid, title, recommendations FROM Game WHERE replaced_by = %s "
+                              "ORDER BY title", (appid,))
         rating = fetch(cur, "SELECT * FROM v_game_rating WHERE steam_appid = %s", (appid,))
         reviews = fetch(cur, """SELECT r.*, u.name FROM Review r JOIN "User" u ON u.user_id = r.user_id
                                 WHERE r.steam_appid = %s ORDER BY r.created_at DESC, r.review_id DESC""", (appid,))
@@ -496,7 +519,8 @@ def game(appid):
         watch = uid and fetch(cur, "SELECT * FROM WatchlistEntry WHERE user_id = %s AND steam_appid = %s",
                               (uid, appid))
     return render_template("game.html", game=found[0], genres=genres, companies=companies,
-                           latest=latest, offers=offers, history=history, stores=stores or [], rating=rating[0] if rating else None,
+                           latest=latest, offers=offers, history=history, stores=stores or [],
+                           replacement=replacement[0] if replacement else None, replaces=replaces, rating=rating[0] if rating else None,
                            reviews=reviews, updates=updates, watch=watch[0] if watch else None,
                            mine=next((r for r in reviews if r["user_id"] == uid), None))
 
@@ -508,6 +532,7 @@ def watchlist():
     met = request.args.get("met") == "1"
     with transaction() as cur:
         rows = fetch(cur, f"""SELECT w.*, g.title, g.coming_soon, g.release_date, g.header_image,
+       g.delisted, g.replaced_by, rep.title AS replacement_title,
        p.sale_price, p.list_price, p.store_url, p.store_id, st.name AS store_name,
        COALESCE(w.target_currency, 'USD') AS price_currency, p.observed_at,
        p.sale_price <= w.target_price AS meets_target
@@ -516,6 +541,7 @@ JOIN Game g ON g.steam_appid = w.steam_appid
 LEFT JOIN v_latest_price p ON p.steam_appid = w.steam_appid
      AND p.currency = COALESCE(w.target_currency, 'USD')
 LEFT JOIN Store st ON st.store_id = p.store_id
+LEFT JOIN Game rep ON rep.steam_appid = g.replaced_by
 WHERE w.user_id = %s {"AND p.sale_price <= w.target_price" if met else ""}
 ORDER BY g.title""", (g.user["user_id"],))
         sent = cur.query.decode()
@@ -748,8 +774,10 @@ def game_fields():
     if release and release > date.today() and not coming_soon:
         raise BadInput("That release date is in the future. Tick “Coming soon” for a game "
                        "that is not out yet.")
+    replaced_by = whole("replaced_by", "Replaced by")
+    delisted = "delisted" in request.form or replaced_by is not None  # a replaced game is not sold any more
     return (title, release, "is_free_to_play" in request.form, whole("critic_score", "Critic score"),
-            coming_soon)
+            coming_soon, delisted, replaced_by)
 
 
 @app.route("/admin/game/new", methods=["GET", "POST"])
@@ -768,11 +796,11 @@ def game_form(appid=None):
             return render_template("game_form.html", appid=appid, form=request.form)
         if appid is None:
             if write("""INSERT INTO Game (title, release_date, is_free_to_play, critic_score, coming_soon,
-                                          steam_appid, imported_at)
-                        VALUES (%s, %s, %s, %s, %s, %s, now())""", (*fields, int(new_id)), "Game added"):
+                                          delisted, replaced_by, steam_appid, imported_at)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, now())""", (*fields, int(new_id)), "Game added"):
                 return back_to_game(int(new_id))
         elif write("""UPDATE Game SET title = %s, release_date = %s, is_free_to_play = %s, critic_score = %s,
-                                      coming_soon = %s
+                                      coming_soon = %s, delisted = %s, replaced_by = %s
                       WHERE steam_appid = %s""", (*fields, appid), "Game updated"):
             return back_to_game(appid)
         return render_template("game_form.html", appid=appid, form=request.form)
