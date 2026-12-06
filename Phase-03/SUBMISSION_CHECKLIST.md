@@ -1,54 +1,28 @@
-# Phase 03 Requirements Audit
+# Phase 03 submission checklist
 
-Start with the [setup guide](README.md). The [database dump](database/gamestracker_dump.sql) contains the complete Phase 03 database. The [application](app/) contains the Flask source, templates, dependencies, and self-check. The [report folder](report/) contains the editable manual, PDF, screenshots, and video presentation.
+Use the [setup guide](README.md) to run Games Tracker. The [Flask app](app/) includes its templates, dependencies, and self-check. For a fresh database, restore the [full dump](database/gamestracker_dump.sql). If you already have the Phase 02 database, follow the setup guide to apply the [Phase 03 changes](database/phase3.sql).
 
-## Requirement cross-check
+## What’s ready
 
-| Requirement | Status | Evidence or remaining action |
-|---|---|---|
-| Fully functional database application | Partially verified | The full dump restored into a fresh PostgreSQL 18 database with 5,000 games and 2,999 latest-price rows. Both Python files pass syntax checks. Run the Flask self-check with the dependencies installed and the restored database configured. |
-| Query, insert, update and delete operations | Ready | Implemented in the app and shown in the report screenshots. |
-| Public GitHub repository | Ready | `https://github.com/divtandon/CSE412-Project` is public. |
-| Complete source code and database | Ready | `app/`, `database/gamestracker_dump.sql` and `database/phase3.sql` are present. |
-| Repository link in the manual | Ready | The GitHub link appears in Section 8 of `report/Group40.pdf`. |
-| Application overview and purpose | Ready | Section 1 of the manual. |
-| Database design summary and ER diagrams | Ready | Section 2 contains three ER diagrams, the ten-table summary, keys and constraints. |
-| Technology stack | Ready | Section 3 lists the front end, back end, database, libraries and data source. |
-| Setup instructions | Ready | Section 4 covers prerequisites, database restore, dependency installation and app startup. |
-| Feature list | Ready | Section 5 covers search, add, update, delete, watchlist, reviews and insights. |
-| Labeled screenshots | Ready | Section 6 shows query, insert, update, constraint, watchlist, delete and insight workflows. |
-| Authentication details | Ready | Section 4 includes administrator and user test logins. |
-| Team member names | Ready | All four names appear on page 1. |
-| Student IDs from the supplied template | Needs team input | All four student ID fields are blank. |
-| Team roles, responsibilities and contribution percentages | Ready | The manual lists shared implementation and testing, with 25% for each of the four members. |
-| Video demonstration, 10 minutes maximum | Needs recording | Use the [PowerPoint speaker notes](report/Group40-Video-Presentation.pptx) for a nine-minute walkthrough with a speaking segment for each team member. Show the live application workflow and database query, insert, update, and delete operations. |
-| YouTube link in the manual | Needs video URL | Upload the Phase 03 video as public or unlisted and insert its URL in Section 7. |
-| PDF format and filename | Ready | `report/Group40.pdf` is a 10-page PDF, within the 20-page limit. |
-| Report formatting | Ready | Arial 12 pt, 1.15 spacing, justified body text and left-aligned headings match the assignment guidance. |
-| Canvas ZIP | Draft assembled | Replace the draft PDF with the final `Group40.pdf` after filling the student IDs and YouTube link. The ZIP also needs the full `app/` and `database/` folders. |
-
-## Phase 1 and Phase 2 reference check
-
-| Reference | Cross-check result |
+| Item | What we checked |
 |---|---|
-| Application scope | Phase 1 defines the same Games Tracker scope used in Phase 3: catalog search, prices, reviews, personal watchlists, and visitor, user and administrator roles. |
-| Technology plan | Phase 1 specifies Flask, psycopg2 and PostgreSQL. Phase 3 uses that same stack. |
-| ER design | Phase 1 describes three ER diagrams and nine entity types. Phase 2 implements ten tables because `GameGenre` is the many-to-many bridge; the Phase 3 manual explains the same mapping. |
-| Schema continuity | The Phase 3 dump contains all ten Phase 2 tables: `Game`, `Company`, `Genre`, `User`, `GameCompany`, `GameGenre`, `WatchlistEntry`, `Review`, `PriceSnapshot` and `GameUpdate`. |
-| Data continuity | Phase 2 records 5,000 games and the same Steam Dataset 2025 source used by the Phase 3 app and manual. |
-| CRUD continuity | Phase 2 demonstrates SELECT, INSERT, UPDATE and DELETE in SQL. Phase 3 exposes the same operations through the web application and screenshots. |
-| Phase 2 limits resolved | The Phase 3 scripts and database dump contain the case-insensitive email index, salted hashes for all ten demo accounts, three-letter currency checks, and the `v_latest_price` and `v_game_rating` views. |
-| Earlier video link | The Phase 1 YouTube link documents the Phase 1 presentation only. It does not satisfy the separate Phase 3 application demonstration requirement. |
-| Contribution reference | The Phase 2 report associates Shivansh Goyal with schema work, Divyanshu Tandon with data population, and Shivraj Jadeja with queries and CRUD. Dikshant Sharma's Phase 2 row is blank. This is useful context, but the team must confirm the Phase 3 roles and percentages. |
+| App and database | The dump restored in PostgreSQL 18 with 5,000 games and 2,999 latest-price rows. The full `test_app.py` self-check passed with the pinned Flask and psycopg2 versions. It covers query, insert, update, delete, and how the app handles permissions and invalid input. |
+| Public repository | The complete source and database files are in this repository. Section 8 of the manual gives the GitHub URL. |
+| [Project manual](report/Group40.pdf) | Sections 1–6 cover the app, ER diagrams and database tables, technology stack, setup, features, and labeled screenshots. Section 4 has test logins. The cover lists all four team members, shared implementation and testing, and 25% per person. |
+| PDF format | `Group40.pdf` is 10 pages, within the 20-page limit. It uses 12-point Arial, 1.15 spacing, and justified body text. |
+| [Demo slides](report/Group40-Video-Presentation.pptx) | The slides and speaker notes outline a nine-minute live walkthrough with a speaking part for each team member. The team still needs to record it. |
+| Canvas ZIP | The draft ZIP passed its integrity check and contains the manual, source, and database files. Replace the draft manual before uploading. |
 
-No scope, schema, technology, or data-source contradiction was found between the three phases.
+## How the phases fit together
 
-## Final actions before submission
+- [Phase 1](../Phase-1) proposed the catalog, prices, reviews, and watchlist, with separate permissions for visitors, users, and administrators. Phase 03 uses the planned Flask, psycopg2, and PostgreSQL stack.
+- [Phase 02](../Phase-02) built ten tables from the Phase 1 design, including `GameGenre` to connect games and genres. Phase 03 keeps those tables and the same 5,000-game dataset. Users can now perform the database operations from the web app.
+- Phase 03 adds case-insensitive email uniqueness, salted hashes for the ten demo accounts, currency checks, and views for the latest prices and average game ratings.
 
-1. Add the four student IDs to `report/Group40.docx`.
-2. Record and upload the Phase 03 demonstration video.
-3. Add the YouTube URL in Section 7 of the Word manual.
-4. Export the submission copy as `Group40.pdf` and verify both links.
-5. Update the Canvas ZIP with the submission PDF and check the archive before uploading it.
+## Before submitting to Canvas
 
-The existing `test_app.py` self-check requires a running `gamestracker_team` database and its PostgreSQL password. It should be rerun on the submission computer after the final database restore.
+1. Enter the four student IDs in the private copy of [the Word manual](report/Group40.docx).
+2. Record the Phase 03 demo in 10 minutes or less. Have all four members speak and show the live app querying, adding, updating, and deleting records.
+3. Upload the recording to YouTube as public or unlisted. Put the link in Section 7 of the manual.
+4. Export the updated manual as `Group40.pdf` and check that the YouTube and GitHub URLs open.
+5. Put the final PDF and the complete `app/` and `database/` folders in one ZIP for Canvas.
