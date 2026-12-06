@@ -51,9 +51,10 @@
 </article>
 {%- endmacro %}
 
-{# link to a store's page for a game; Steam prices from the dataset have no stored link #}
+{# link to a store's page for a game: Steam directly (we know the app ID), other stores through
+   CheapShark's redirect page, which is the only link its API gives #}
 {% macro store_link(p, appid) -%}
-{{ p.store_url or ('https://store.steampowered.com/app/' ~ appid if p.store_id == 1 else '') }}
+{{ 'https://store.steampowered.com/app/' ~ appid if p.store_id == 1 else (p.store_url or '') }}
 {%- endmacro %}
 
 {% macro csrf() -%}<input type="hidden" name="csrf" value="{{ session.csrf }}">{%- endmacro %}

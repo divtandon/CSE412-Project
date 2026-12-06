@@ -75,11 +75,11 @@
               {% if o.discount_pct > 0 %}<span class="badge discount">-{{ o.discount_pct }}%</span><s class="muted small">{{ money_text(o.list_price, o.currency) }}</s>{% endif %}
               <b>{{ money_text(o.sale_price, o.currency) }}</b>
             </span>
-            {% if link %}<a class="btn ghost sm" href="{{ link }}" rel="noopener noreferrer" target="_blank" aria-label="Open {{ o.store_name }}">Go to store ↗</a>{% else %}<span></span>{% endif %}
+            {% if link %}<a class="btn ghost sm" href="{{ link }}" rel="noopener noreferrer" target="_blank" aria-label="Open {{ o.store_name }}"{% if o.store_id != 1 %} title="Opens through CheapShark, which forwards you to {{ o.store_name }}"{% endif %}>Go to store ↗</a>{% else %}<span></span>{% endif %}
           </li>
           {% endfor %}
         </ul>
-        <p class="muted small">Prices from other stores come from <a href="https://www.cheapshark.com" rel="noopener noreferrer" target="_blank">CheapShark</a>; store links go through CheapShark.</p>
+        <p class="muted small">Prices from other stores come from <a href="https://www.cheapshark.com" rel="noopener noreferrer" target="_blank">CheapShark</a>. Steam links open Steam directly; links to other stores open in a new tab through CheapShark's redirect page, which takes a few seconds.</p>
         {% endif %}
       {% elif game.is_free_to_play %}
         <div class="price-big"><span class="now">Free to play</span></div>
