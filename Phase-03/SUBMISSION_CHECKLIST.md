@@ -1,12 +1,12 @@
 # Phase 03 Requirements Audit
 
-This audit does not change the existing application, database, report, screenshots or README files.
+Start with the [setup guide](README.md). The [database dump](database/gamestracker_dump.sql) contains the complete Phase 03 database. The [application](app/) contains the Flask source, templates, dependencies, and self-check. The [report folder](report/) contains the editable manual, PDF, screenshots, and video presentation.
 
 ## Requirement cross-check
 
 | Requirement | Status | Evidence or remaining action |
 |---|---|---|
-| Fully functional database application | Evidence present | Flask application, templates, PostgreSQL scripts, database dump and end-to-end self-check are present. The Python source passes a syntax check; rerun `test_app.py` with the database password before submission. |
+| Fully functional database application | Partially verified | The full dump restored into a fresh PostgreSQL 18 database with 5,000 games and 2,999 latest-price rows. Both Python files pass syntax checks. Run the Flask self-check with the dependencies installed and the restored database configured. |
 | Query, insert, update and delete operations | Ready | Implemented in the app and shown in the report screenshots. |
 | Public GitHub repository | Ready | `https://github.com/divtandon/CSE412-Project` is public. |
 | Complete source code and database | Ready | `app/`, `database/gamestracker_dump.sql` and `database/phase3.sql` are present. |
@@ -20,12 +20,12 @@ This audit does not change the existing application, database, report, screensho
 | Authentication details | Ready | Section 4 includes administrator and user test logins. |
 | Team member names | Ready | All four names appear on page 1. |
 | Student IDs from the supplied template | Needs team input | All four student ID fields are blank. |
-| Team roles, responsibilities and contribution percentages | Needs team input | The four contribution rows are blank; percentages should total 100%. |
-| Video demonstration, 10 minutes maximum | Needs team action | Record the application workflow and database query, insert, update and delete operations. Every member must narrate a portion. |
-| YouTube link in the manual | Needs team input | Section 7 still says `YouTube: ________`. Upload the Phase 03 video as public or unlisted and add its URL. |
+| Team roles, responsibilities and contribution percentages | Ready | The manual lists shared implementation and testing, with 25% for each of the four members. |
+| Video demonstration, 10 minutes maximum | Needs recording | Use the [PowerPoint speaker notes](report/Group40-Video-Presentation.pptx) for a nine-minute walkthrough with a speaking segment for each team member. Show the live application workflow and database query, insert, update, and delete operations. |
+| YouTube link in the manual | Needs video URL | Upload the Phase 03 video as public or unlisted and insert its URL in Section 7. |
 | PDF format and filename | Ready | `report/Group40.pdf` is a 10-page PDF, within the 20-page limit. |
 | Report formatting | Ready | Arial 12 pt, 1.15 spacing, justified body text and left-aligned headings match the assignment guidance. |
-| Canvas ZIP | Needs final packaging | Create one ZIP containing the final PDF, complete source code and database files. |
+| Canvas ZIP | Draft assembled | Replace the draft PDF with the final `Group40.pdf` after filling the student IDs and YouTube link. The ZIP also needs the full `app/` and `database/` folders. |
 
 ## Phase 1 and Phase 2 reference check
 
@@ -46,10 +46,9 @@ No scope, schema, technology, or data-source contradiction was found between the
 ## Final actions before submission
 
 1. Add the four student IDs to `report/Group40.docx`.
-2. Add each member's responsibility and contribution percentage.
-3. Record and upload the Phase 03 demonstration video.
-4. Replace the blank YouTube entry in the Word manual.
-5. Export the updated manual as `report/Group40.pdf` and verify both links.
-6. Create and inspect the Canvas ZIP before uploading it.
+2. Record and upload the Phase 03 demonstration video.
+3. Add the YouTube URL in Section 7 of the Word manual.
+4. Export the submission copy as `Group40.pdf` and verify both links.
+5. Update the Canvas ZIP with the submission PDF and check the archive before uploading it.
 
 The existing `test_app.py` self-check requires a running `gamestracker_team` database and its PostgreSQL password. It should be rerun on the submission computer after the final database restore.
