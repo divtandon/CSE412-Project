@@ -37,12 +37,12 @@
 <article class="game-card">
   {{ cover(x) }}
   <div class="cover-badges">
-    <span>{% if x.coming_soon %}<span class="badge upcoming">Coming soon</span>{% elif x.is_free_to_play %}<span class="badge free">Free to play</span>{% endif %}</span>
+    <span>{% if x.is_adult %}<span class="badge bad">18+</span> {% endif %}{% if x.coming_soon %}<span class="badge upcoming">Coming soon</span>{% elif x.is_free_to_play %}<span class="badge free">Free to play</span>{% endif %}</span>
     {{ score(x.critic_score) }}
   </div>
   <div class="body">
     <h3><a href="{{ url_for('game', appid=x.steam_appid) }}">{{ x.title }}</a></h3>
-    <div class="meta">{{ release_label(x) }}{% if x.review_count %} · {{ stars(x.avg_rating) }} <span class="small">({{ x.review_count }})</span>{% endif %}</div>
+    <div class="meta">{{ release_label(x) }}{% if x.recommendations %} · <span title="{{ '{:,}'.format(x.recommendations) }} Steam recommendations">👍 {{ x.recommendations|compact }}</span>{% endif %}{% if x.review_count %} · {{ stars(x.avg_rating) }} <span class="small">({{ x.review_count }})</span>{% endif %}</div>
     {% if tags %}<div class="tags" title="{{ tags|join(', ') }}">{{ tags|join(' · ') }}</div>{% endif %}
     <div class="foot">{{ price(x) }}</div>
   </div>

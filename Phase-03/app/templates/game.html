@@ -14,9 +14,12 @@
       <div class="badges">
         {{ release_badge(game) }}
         {% if game.is_free_to_play %}<span class="badge free">Free to play</span>{% endif %}
+        {% if game.is_adult %}<span class="badge bad">Adult only</span>{% endif %}
+        {% if game.recommendations %}<span class="badge" title="{{ '{:,}'.format(game.recommendations) }} Steam recommendations">👍 {{ game.recommendations|compact }} recommendations</span>{% endif %}
         {% if game.critic_score is not none %}{{ score(game.critic_score) }}<span class="muted small">critic score</span>{% endif %}
       </div>
       <h1>{{ game.title }}</h1>
+      {% if game.short_description %}<p class="lead">{{ game.short_description }}</p>{% endif %}
       {% if genres %}<div class="chips">{% for ge in genres %}<span class="chip">{{ ge.name }}</span>{% endfor %}</div>{% endif %}
       <dl class="facts">
         {% set devs = companies|selectattr('company_role', 'equalto', 'developer')|map(attribute='name')|list %}

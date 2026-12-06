@@ -4,7 +4,7 @@ CSE 412 Database Management, Fall 2026, Arizona State University. Group 40.
 
 Team: Shivraj Jadeja, Divyanshu Tandon, Shivansh Goyal, Dikshant Sharma
 
-Games Tracker is a web application backed by a PostgreSQL database. Users can search a catalog of 5,000 Steam games, compare recorded prices, read and write reviews, and keep a private watchlist with target prices. Administrators manage games, prices and announcements.
+Games Tracker is a web application backed by a PostgreSQL database. Users can search a catalog of 24,177 Steam games, compare recorded prices, read and write reviews, and keep a private watchlist with target prices. Administrators manage games, prices and announcements.
 
 ## Project phases
 
@@ -24,4 +24,4 @@ Python 3, Flask, psycopg2, PostgreSQL 18, HTML/CSS (Jinja2 templates).
 
 ## Data
 
-Game data comes from [Steam Dataset 2025](https://github.com/VintageDon/steam-dataset-2025) (CC BY 4.0). It is a historical snapshot, so prices are not current. Users, watchlists, reviews and announcements are made-up sample data.
+Game data comes from [Steam Dataset 2025](https://github.com/VintageDon/steam-dataset-2025) (CC BY 4.0). Phase 02 used a random sample of 5,000 games; Phase 03 adds every popular game from the full dataset. The data are historical snapshots (August and September 2025), so prices are not current. Users, watchlists, reviews and announcements are made-up sample data.

@@ -282,6 +282,7 @@ a.chip:hover { border-color: var(--accent); text-decoration: none; }
 .hero-inner { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 26px; padding: 26px; align-items: center; }
 .hero-inner .cover { box-shadow: var(--shadow); }
 .hero h1 { margin-bottom: 10px; }
+.hero .lead { color: #cdd3df; max-width: 70ch; margin-bottom: 12px; }
 .hero .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 18px; margin: 14px 0 0; }
 .facts dt { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; }

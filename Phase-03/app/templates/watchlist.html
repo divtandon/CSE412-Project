@@ -16,7 +16,7 @@
 <div class="watch-list">
 {% for w in rows %}
   <article class="watch-item {{ 'met' if w.meets_target }}">
-    <a href="{{ url_for('game', appid=w.steam_appid) }}" tabindex="-1" aria-hidden="true">{{ cover({'steam_appid': w.steam_appid, 'title': w.title}) }}</a>
+    <a href="{{ url_for('game', appid=w.steam_appid) }}" tabindex="-1" aria-hidden="true">{{ cover(w) }}</a>
     <div>
       <h3><a href="{{ url_for('game', appid=w.steam_appid) }}">{{ w.title }}</a></h3>
       {% if w.meets_target %}<span class="badge good">✓ Target price met</span>

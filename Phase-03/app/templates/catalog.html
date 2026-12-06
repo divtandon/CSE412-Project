@@ -42,6 +42,7 @@
         </select>
       </label>
       <label class="check"><input type="checkbox" name="discounted" value="1" {{ 'checked' if args.get('discounted') }}> On sale only</label>
+      <label class="check"><input type="checkbox" name="adult" value="1" {{ 'checked' if args.get('adult') }}> Include adult-only games</label>
       <input type="hidden" name="sort" value="{{ sort }}">
       <button class="block">Apply filters</button>
       <a class="btn ghost block" href="{{ url_for('catalog') }}">Clear all</a>
@@ -64,13 +65,13 @@
       </form>
     </div>
 
-    {% set labels = {'q': 'Title', 'company': 'Company', 'year': 'Year', 'status': 'Status', 'discounted': 'On sale', 'genre': 'Genre'} %}
+    {% set labels = {'q': 'Title', 'company': 'Company', 'year': 'Year', 'status': 'Status', 'discounted': 'On sale', 'genre': 'Genre', 'adult': 'Adult-only games'} %}
     {% set active = filters|dictsort|selectattr(0, 'in', labels)|list %}
     {% if active %}
     <div class="active-filters">
       {% for k, v in active %}
         {% set rest = {} %}{% for k2, v2 in filters.items() if k2 != k %}{% set _ = rest.update({k2: v2}) %}{% endfor %}
-        {% set shown = (genres|selectattr('genre_id', 'equalto', v|int)|map(attribute='name')|first) if k == 'genre' else ('Yes' if k == 'discounted' else ('Coming soon' if v == 'upcoming' else ('Released' if v == 'released' else v))) %}
+        {% set shown = (genres|selectattr('genre_id', 'equalto', v|int)|map(attribute='name')|first) if k == 'genre' else ('Yes' if k == 'discounted' else ('Shown' if k == 'adult' else ('Coming soon' if v == 'upcoming' else ('Released' if v == 'released' else v)))) %}
         <a class="chip active" href="{{ url_for('catalog', **rest) }}" title="Remove this filter">{{ labels[k] }}: {{ shown }} <span aria-hidden="true">×</span></a>
       {% endfor %}
     </div>

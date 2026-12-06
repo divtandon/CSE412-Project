@@ -1,22 +1,25 @@
 # Phase 03: Games Tracker Application
 
-A Flask web application that uses the PostgreSQL database from Phase 02.
+A Flask web application that uses the PostgreSQL database from Phase 02. The catalog has 24,177 Steam games: the 5,000 sampled in Phase 02 plus every popular game (one with Steam recommendations) in the full Steam Dataset 2025.
 
 ## Features
 
-- Search the catalog by title, genre, company, release year and release status (released or coming soon); sort by date, upcoming release, title, critic score, price or discount
-- Game pages with genres, companies, price history, reviews and update announcements
+- Search the catalog by title, genre, company, release year and release status (released or coming soon); sort by popularity, date, upcoming release, title, critic score, price or discount
+- Adult-only games are hidden unless the visitor chooses to include them
+- Game pages with cover art, description, genres, companies, price history (August and September 2025), reviews and update announcements
 - Register, log in and delete your own account
 - Watchlist with notes and target prices; shows which games have reached the target
 - One review per user per game, with an average rating
 - Administrators can add, edit and delete games, add price observations and announcements, and remove reviews
-- Insights page with summary queries (genre, company, year, discount, rating)
+- Insights page with summary queries (release status, most recommended, genre, company, year, discount, rating)
 
 ## Structure
 
 ```text
 app/        app.py, templates/, static/ (CSS and JS), requirements.txt, test_app.py
-database/   gamestracker_dump.sql (full database), phase3.sql (changes on top of Phase 02)
+database/   gamestracker_dump.sql (full database), phase3.sql (changes on top of Phase 02),
+            expand_catalog.sql and expansion/ (the larger catalog)
+scripts/    expand_catalog.py (builds database/expansion/ from Steam Dataset 2025)
 report/     Application manual (Group40.pdf) and screenshots
 ```
 
@@ -34,7 +37,7 @@ $env:PGPASSWORD = "your_postgres_password"
 & "$bin\psql.exe" -U postgres -h 127.0.0.1 -d gamestracker_team -v ON_ERROR_STOP=1 -f database\gamestracker_dump.sql
 ```
 
-If you already built `gamestracker_team` in Phase 02, run `database\phase3.sql` on it instead of importing the dump.
+If you already built `gamestracker_team` in Phase 02, run `database\phase3.sql` and then `database\expand_catalog.sql` on it (from the `Phase-03` folder) instead of importing the dump.
 
 2. Install and run the app:
 
@@ -68,4 +71,16 @@ Database settings can be changed with the environment variables `PGDATABASE`, `P
 - Unique index on `lower(email)` and three-letter currency checks
 - Views `v_latest_price` and `v_game_rating`
 - Indexes on columns used for joins and filters
-- `Game.coming_soon`, Steam's flag for games that were not released when the data was collected (1,203 of the 5,000). Their dates are planned dates, so the app shows them as "Coming soon" instead of as release dates. It also fills in two release dates that Phase 02 could not read.
+- `Game.coming_soon`, Steam's flag for games that were not released when the data was collected (1,203 of the 5,000 Phase 02 games). Their dates are planned dates, so the app shows them as "Coming soon" instead of as release dates. It also fills in two release dates that Phase 02 could not read.
+
+## Larger catalog (expand_catalog.sql)
+
+Phase 02 loaded a random sample of 5,000 games, so most well-known games were missing. `scripts/expand_catalog.py` reads the CSV package of the full [Steam Dataset 2025](https://doi.org/10.5281/zenodo.17266922) (239,664 apps, CC BY 4.0) and writes the small CSV files in `database/expansion/`. `expand_catalog.sql` loads them into the same tables, so the schema keeps its Phase 02 design:
+
+- 19,177 new games: every game with a Steam recommendation count that was not already in the catalog
+- New `Game` columns: `header_image`, `short_description`, `recommendations` (popularity) and `is_adult` (Steam's adult content descriptors, or the "Sexual Content" and "Nudity" genres)
+- Developers and publishers are merged into `Company` by name, as in Phase 02; localized genre names are translated to the existing English `Genre` rows
+- A second `PriceSnapshot` observation from September 2025, so games in both snapshots have price history
+- Indexes for the popularity sort and the adult filter
+
+The script is only needed to rebuild `database/expansion/`; the dump already contains the result. The full dataset is not stored in the repository because of its size.

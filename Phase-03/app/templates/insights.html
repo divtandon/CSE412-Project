@@ -18,7 +18,7 @@
 </div>
 
 {# count columns get a bar, scaled to the largest value in that table #}
-{% set bar_columns = ['games', 'review_count', 'discount_pct'] %}
+{% set bar_columns = ['games', 'review_count', 'discount_pct', 'recommendations'] %}
 <div class="insight-grid">
 {% for title, sql, rows in results %}
 <section class="card">
@@ -32,7 +32,7 @@
         {% for c, v in row.items() %}
           {% if c in bar_columns and v is not none %}
             {% set top = rows|map(attribute=c)|max %}
-            <td title="{{ v }}"><div class="bar-cell"><div class="bar-track"><div class="bar" style="width: {{ (100 * v / top)|round(1) if top else 0 }}%"></div></div><span class="num">{{ v }}{{ '%' if c == 'discount_pct' }}</span></div></td>
+            <td title="{{ v }}"><div class="bar-cell"><div class="bar-track"><div class="bar" style="width: {{ (100 * v / top)|round(1) if top else 0 }}%"></div></div><span class="num">{{ v|compact if c == 'recommendations' else v }}{{ '%' if c == 'discount_pct' }}</span></div></td>
           {% elif v is none %}<td class="num muted" title="No data">–</td>
           {% elif v is number and c != 'year' %}<td class="num">{{ v }}</td>
           {% else %}<td>{{ v }}</td>{% endif %}

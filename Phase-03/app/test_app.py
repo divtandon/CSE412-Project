@@ -2,6 +2,7 @@
 
 It creates a temporary game and user, then removes them. Run: python test_app.py
 """
+import re
 import uuid
 from datetime import date, timedelta
 
@@ -47,8 +48,18 @@ def main():
         insights = user.get("/insights").data.decode()
         assert f"<td>{date.today().year + 1}</td>" not in insights, "future year in releases by year"
 
+        # default order is most popular; adult-only games are hidden unless asked for
+        top = one("SELECT steam_appid FROM Game WHERE NOT is_adult ORDER BY recommendations DESC NULLS LAST, title LIMIT 1")
+        grid = user.get("/?sort=popular").data.decode().split('class="game-grid"', 1)[1]
+        assert re.search(r'href="/game/(\d+)"', grid).group(1) == str(top), "most popular game first"
+        adult = one("SELECT steam_appid FROM Game WHERE is_adult ORDER BY recommendations DESC NULLS LAST LIMIT 1")
+        if adult:
+            title = one("SELECT title FROM Game WHERE steam_appid = %s", (adult,))
+            assert f'/game/{adult}"' not in user.get("/", query_string={"q": title}).data.decode()
+            assert f'/game/{adult}"' in user.get("/", query_string={"q": title, "adult": 1}).data.decode()
+
         # search: % and _ are literal characters, not wildcards
-        percent = one("SELECT count(*) FROM Game WHERE strpos(title, '%%') > 0")
+        percent = one("SELECT count(*) FROM Game WHERE strpos(title, '%%') > 0 AND NOT is_adult")
         page = user.get("/?q=%25").data
         assert (f"{percent} games found".encode() in page) if percent else (b"No games" in page)
         assert user.get("/?page=999999", follow_redirects=False).status_code == 302, "past last page"

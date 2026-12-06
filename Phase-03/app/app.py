@@ -29,6 +29,7 @@ DB_CONFIG = dict(
 
 PAGE_SIZE = 25
 SORTS = {  # whitelist: ORDER BY cannot be a query parameter
+    "popular": ("Most popular", "g.recommendations DESC NULLS LAST, g.title"),
     # released games first; upcoming games have planned dates, not release dates
     "newest": ("Newest release", "g.coming_soon, g.release_date DESC NULLS LAST, g.title"),
     "oldest": ("Oldest release", "g.coming_soon, g.release_date ASC NULLS LAST, g.title"),
@@ -169,6 +170,17 @@ def money_text(amount, currency):
     return f"{sign}{amount:,.2f}" if sign else f"{amount:,.2f} {currency}"
 
 
+@app.template_filter()
+def compact(n):
+    """4661011 -> 4.7M, 12500 -> 12.5K"""
+    if n is None:
+        return ""
+    for size, suffix in ((1_000_000, "M"), (1_000, "K")):
+        if n >= size:
+            return f"{n / size:.1f}".rstrip("0").rstrip(".") + suffix
+    return str(n)
+
+
 @app.template_global()
 def cover_url(game):
     """Steam's public header image for the game (some newer games store it elsewhere)."""
@@ -289,7 +301,8 @@ def catalog():
     year = request.args.get("year", type=int)
     status = request.args.get("status") if request.args.get("status") in STATUSES else ""
     discounted = request.args.get("discounted") == "1"
-    sort = request.args.get("sort") if request.args.get("sort") in SORTS else "newest"
+    adult = request.args.get("adult") == "1"
+    sort = request.args.get("sort") if request.args.get("sort") in SORTS else "popular"
     page = min(max(request.args.get("page", 1, type=int), 1), 100000)
 
     where, params = [], []
@@ -312,10 +325,12 @@ def catalog():
         where.append(STATUSES[status])
     if discounted:
         where.append("p.discount_pct > 0")
+    if not adult:  # adult-only games are hidden unless the visitor asks for them
+        where.append("NOT g.is_adult")
 
     # One latest price per game: USD when recorded, otherwise the game's other currency.
     sql = f"""SELECT g.steam_appid, g.title, g.release_date, g.coming_soon, g.is_free_to_play, g.critic_score,
-       p.currency, p.list_price, p.sale_price, p.discount_pct, r.avg_rating, r.review_count,
+       g.header_image, g.recommendations, g.is_adult, p.currency, p.list_price, p.sale_price, p.discount_pct, r.avg_rating, r.review_count,
        count(*) OVER () AS total
 FROM Game g
 LEFT JOIN (SELECT DISTINCT ON (steam_appid) * FROM v_latest_price
@@ -345,14 +360,16 @@ LIMIT {PAGE_SIZE} OFFSET %s"""
                  fetch(cur, """SELECT g.*, p.currency, p.list_price, p.sale_price, p.discount_pct
                                FROM Game g LEFT JOIN v_latest_price p
                                     ON p.steam_appid = g.steam_appid AND p.currency = 'USD'
-                               WHERE g.critic_score IS NOT NULL AND NOT g.coming_soon
-                               ORDER BY g.critic_score DESC, g.title LIMIT 8""")),
-                ("Biggest discounts", "Largest recorded USD price cuts",
+                               WHERE g.critic_score IS NOT NULL AND NOT g.coming_soon AND NOT g.is_adult
+                               ORDER BY g.critic_score DESC, g.recommendations DESC NULLS LAST, g.title
+                               LIMIT 10""")),
+                ("Deals on popular games", "Biggest recorded USD discounts on games with 1,000+ recommendations",
                  url_for("catalog", sort="discount", discounted=1),
                  fetch(cur, """SELECT g.*, p.currency, p.list_price, p.sale_price, p.discount_pct
                                FROM v_latest_price p JOIN Game g ON g.steam_appid = p.steam_appid
                                WHERE p.currency = 'USD' AND p.discount_pct > 0 AND NOT g.coming_soon
-                               ORDER BY p.discount_pct DESC, g.title LIMIT 8""")),
+                                 AND NOT g.is_adult AND g.recommendations >= 1000
+                               ORDER BY p.discount_pct DESC, g.recommendations DESC, g.title LIMIT 10""")),
             ]
     if not games and page > 1:  # past the last page, e.g. after narrowing a search
         return redirect(url_for("catalog", **filters))
@@ -398,7 +415,8 @@ def game(appid):
 def watchlist():
     met = request.args.get("met") == "1"
     with transaction() as cur:
-        rows = fetch(cur, f"""SELECT w.*, g.title, g.coming_soon, g.release_date, p.sale_price, p.list_price,
+        rows = fetch(cur, f"""SELECT w.*, g.title, g.coming_soon, g.release_date, g.header_image,
+       p.sale_price, p.list_price,
        COALESCE(w.target_currency, 'USD') AS price_currency, p.observed_at,
        p.sale_price <= w.target_price AS meets_target
 FROM WatchlistEntry w
@@ -545,6 +563,12 @@ def insights():
 FROM Game
 GROUP BY status
 ORDER BY games DESC"""),
+        ("Most recommended games", """SELECT title, recommendations, critic_score,
+       EXTRACT(YEAR FROM release_date)::int AS year
+FROM Game
+WHERE recommendations IS NOT NULL AND NOT is_adult
+ORDER BY recommendations DESC
+LIMIT 10"""),
         ("Games by genre", """SELECT ge.name AS genre, count(*) AS games,
        round(avg(g.critic_score), 1) AS avg_critic_score,
        count(*) FILTER (WHERE g.is_free_to_play) AS free_to_play
