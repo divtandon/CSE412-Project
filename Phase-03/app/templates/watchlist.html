@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>My watchlist</h1>
-    <p class="muted">{{ rows|length }} game{{ 's' if rows|length != 1 }}{{ ' at or below your target price' if met }}. Targets are compared with the latest recorded price.</p>
+    <p class="muted">{{ rows|length }} game{{ 's' if rows|length != 1 }}{{ ' at or below your target price' if met }}. Targets are compared with the best current price at any store.</p>
   </div>
   <nav class="tabs" aria-label="Watchlist view">
     <a href="{{ url_for('watchlist') }}" class="{{ 'active' if not met }}">All games</a>
@@ -26,7 +26,7 @@
       {% if w.coming_soon %}<span class="badge upcoming">{{ release_label(w) }}</span>{% endif %}
       <div class="watch-nums">
         <span><b>Target</b>{{ money_text(w.target_price, w.target_currency) if w.target_price is not none else '—' }}</span>
-        <span><b>Latest price</b>{{ money_text(w.sale_price, w.price_currency) if w.sale_price is not none else '—' }}</span>
+        <span><b>Best price</b>{{ money_text(w.sale_price, w.price_currency) if w.sale_price is not none else '—' }}{% if w.store_name %} <small class="muted">at {% if w.store_url %}<a href="{{ w.store_url }}" rel="noopener noreferrer" target="_blank">{{ w.store_name }} ↗</a>{% else %}{{ w.store_name }}{% endif %}</small>{% endif %}</span>
         <span><b>Added</b>{{ w.added_at.date() }}</span>
       </div>
       {% if w.notes %}<p class="muted small" style="margin:8px 0 0">“{{ w.notes }}”</p>{% endif %}

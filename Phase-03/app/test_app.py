@@ -174,6 +174,31 @@ def main():
         post(admin, f"/admin/game/{APPID}/update/{update_id}/delete")
         assert one("SELECT 1 FROM GameUpdate WHERE update_id = %s", (update_id,)) is None
 
+        # prices from several stores: the best current price is the cheapest store
+        today = date.today().isoformat()
+        with transaction() as cur:
+            cur.execute("INSERT INTO Store VALUES (999999, 'Self Check Store') ON CONFLICT DO NOTHING")
+        try:
+            post(admin, f"/admin/game/{APPID}/price", currency="USD", list_price="20", sale_price="12", source="x",
+                 observed_at=today)
+            # an old price at another store is not compared with this week's prices
+            post(admin, f"/admin/game/{APPID}/price", store_id="999999", currency="USD", list_price="20",
+                 sale_price="1", source="x", observed_at="2020-01-01")
+            assert one("SELECT sale_price FROM v_latest_price WHERE steam_appid = %s", (APPID,)) == 12
+            r = post(admin, f"/admin/game/{APPID}/price", store_id="999999", currency="USD", list_price="20",
+                     sale_price="8", source="x", observed_at=today, store_url="http://example.com")
+            assert b"must start with https://" in r.data
+            post(admin, f"/admin/game/{APPID}/price", store_id="999999", currency="USD", list_price="20",
+                 sale_price="8", source="x", observed_at=today, store_url="https://example.com/deal")
+            assert one("SELECT store_id FROM v_latest_price WHERE steam_appid = %s", (APPID,)) == 999999
+            assert one("SELECT count(*) FROM v_store_price WHERE steam_appid = %s", (APPID,)) == 2
+            page = admin.get(f"/game/{APPID}").data.decode()
+            assert "Where to buy" in page and "Best price: $8.00 at Self Check Store" in page
+        finally:
+            with transaction() as cur:
+                cur.execute("DELETE FROM PriceSnapshot WHERE steam_appid = %s", (APPID,))
+                cur.execute("DELETE FROM Store WHERE store_id = 999999")
+
         # deleting a game also removes its genre, company and price rows, in one transaction
         post(admin, f"/admin/game/{APPID}/price", currency="USD", list_price="5", sale_price="5", source="x")
         with transaction() as cur:

@@ -257,7 +257,8 @@ a.chip:hover { border-color: var(--accent); text-decoration: none; }
 .game-card h3 a::after { content: ""; position: absolute; inset: 0; } /* whole card is clickable */
 .game-card .meta { color: var(--muted); font-size: .82rem; }
 .game-card .tags { color: var(--muted); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.game-card .foot { margin-top: auto; padding-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.game-card .foot { margin-top: auto; padding-top: 8px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+.game-card .foot .price { flex-wrap: nowrap; }
 .price { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .price .now { font-weight: 800; }
 .price s { color: var(--muted); font-size: .82rem; }
@@ -315,6 +316,15 @@ a.chip:hover { border-color: var(--accent); text-decoration: none; }
 .price-big { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 6px; }
 .price-big .now { font-size: 1.9rem; font-weight: 800; }
 .price-big .badge.discount { font-size: .95rem; padding: 5px 10px; }
+h3.sub { margin: 18px 0 8px; font-size: .95rem; }
+.offers { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.offers li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px;
+  padding: 8px 10px 8px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.offers li.best { border-color: rgba(74, 222, 128, .55); }
+.offers .store { font-weight: 600; min-width: 0; }
+.offers .offer-price { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.store-note { color: var(--muted); font-size: .78rem; white-space: nowrap; margin-left: auto; }
+@media (max-width: 520px) { .offers li { grid-template-columns: minmax(0, 1fr) auto; } .offers li .btn { grid-column: 1 / -1; } }
 table { border-collapse: collapse; width: 100%; font-size: .9rem; }
 th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 th { color: var(--muted); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; }

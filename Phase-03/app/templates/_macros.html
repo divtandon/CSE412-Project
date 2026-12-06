@@ -44,9 +44,14 @@
     <h3><a href="{{ url_for('game', appid=x.steam_appid) }}">{{ x.title }}</a></h3>
     <div class="meta">{{ release_label(x) }}{% if x.recommendations %} · <span title="{{ '{:,}'.format(x.recommendations) }} Steam recommendations">👍 {{ x.recommendations|compact }}</span>{% endif %}{% if x.review_count %} · {{ stars(x.avg_rating) }} <span class="small">({{ x.review_count }})</span>{% endif %}</div>
     {% if tags %}<div class="tags" title="{{ tags|join(', ') }}">{{ tags|join(' · ') }}</div>{% endif %}
-    <div class="foot">{{ price(x) }}</div>
+    <div class="foot">{{ price(x) }}{% if x.store_count and x.store_count > 1 %}<span class="store-note" title="Cheapest of {{ x.store_count }} stores">at {{ x.store_name }}</span>{% endif %}</div>
   </div>
 </article>
+{%- endmacro %}
+
+{# link to a store's page for a game; Steam prices from the dataset have no stored link #}
+{% macro store_link(p, appid) -%}
+{{ p.store_url or ('https://store.steampowered.com/app/' ~ appid if p.store_id == 1 else '') }}
 {%- endmacro %}
 
 {% macro csrf() -%}<input type="hidden" name="csrf" value="{{ session.csrf }}">{%- endmacro %}

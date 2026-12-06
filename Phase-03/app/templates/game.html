@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import cover, score, stars, release_badge, csrf with context %}
+{% from "_macros.html" import cover, score, stars, release_badge, store_link, csrf with context %}
 {% block title %}{{ game.title }}{% endblock %}
 {% block content %}
 {% set admin = g.user and g.user.account_role == 'admin' %}
@@ -32,6 +32,10 @@
       <div class="hero-actions">
         {% if g.user %}<a class="btn" href="#watch">{{ '★ In your watchlist' if watch else '+ Add to watchlist' }}</a>
         {% else %}<a class="btn" href="{{ url_for('login', next=request.path) }}">Log in to track this game</a>{% endif %}
+        {% set best = offers|first %}
+        {% if best and offers|length > 1 and best.store_id != 1 and best.store_url %}
+        <a class="btn ghost" href="{{ best.store_url }}" rel="noopener noreferrer" target="_blank">Best price: {{ money_text(best.sale_price, best.currency) }} at {{ best.store_name }} ↗</a>
+        {% endif %}
         <a class="btn ghost" href="https://store.steampowered.com/app/{{ appid }}" rel="noopener noreferrer" target="_blank">View on Steam ↗</a>
       </div>
     </div>
@@ -48,8 +52,24 @@
           <span class="now">{{ money_text(main_price.sale_price, main_price.currency) }}</span>
           {% if main_price.discount_pct > 0 %}<s class="muted">{{ money_text(main_price.list_price, main_price.currency) }}</s>{% endif %}
         </div>
-        <p class="muted small">Latest recorded {{ main_price.currency }} price{% if main_price.observed_at %}, observed {{ main_price.observed_at.date() }}{% endif %}.
-          {% for p in latest if p.price_id != main_price.price_id %}Also {{ money_text(p.sale_price, p.currency) }}.{% endfor %}</p>
+        <p class="muted small">{{ 'Best' if offers|length > 1 and main_price.currency == 'USD' else 'Latest' }} {{ main_price.currency }} price, at {{ main_price.store_name }}{% if main_price.observed_at %}, checked {{ nice_date(main_price.observed_at.date()) }}{% endif %}{% if offers|length > 1 and main_price.currency == 'USD' %}, compared across {{ offers|length }} stores{% endif %}.
+          {% for p in latest if p.price_id != main_price.price_id %}Also {{ money_text(p.sale_price, p.currency) }} at {{ p.store_name }}.{% endfor %}</p>
+        {% if offers|length > 1 %}
+        <h3 class="sub">Where to buy</h3>
+        <ul class="offers">
+          {% for o in offers %}{% set link = store_link(o, appid) %}
+          <li class="{{ 'best' if loop.first }}">
+            <span class="store">{{ o.store_name }}{% if loop.first %} <span class="badge good">Best price</span>{% endif %}</span>
+            <span class="offer-price">
+              {% if o.discount_pct > 0 %}<span class="badge discount">-{{ o.discount_pct }}%</span><s class="muted small">{{ money_text(o.list_price, o.currency) }}</s>{% endif %}
+              <b>{{ money_text(o.sale_price, o.currency) }}</b>
+            </span>
+            {% if link %}<a class="btn ghost sm" href="{{ link }}" rel="noopener noreferrer" target="_blank" aria-label="Open {{ o.store_name }}">Go to store ↗</a>{% else %}<span></span>{% endif %}
+          </li>
+          {% endfor %}
+        </ul>
+        <p class="muted small">Prices from other stores come from <a href="https://www.cheapshark.com" rel="noopener noreferrer" target="_blank">CheapShark</a>; store links go through CheapShark.</p>
+        {% endif %}
       {% elif game.is_free_to_play %}
         <div class="price-big"><span class="now">Free to play</span></div>
       {% else %}
@@ -58,12 +78,12 @@
       {% if history %}
       <div class="scroll-x">
         <table>
-          <thead><tr><th>Observed</th><th>Currency</th><th class="num">List</th><th class="num">Sale</th><th>Source</th>{% if admin %}<th></th>{% endif %}</tr></thead>
+          <thead><tr><th>Observed</th><th>Store</th><th>Currency</th><th class="num">List</th><th class="num">Sale</th><th>Source</th>{% if admin %}<th></th>{% endif %}</tr></thead>
           <tbody>
           {% for p in history %}
           <tr>
             <td class="nowrap">{{ p.observed_at.date() if p.observed_at else 'Date unknown' }}</td>
-            <td>{{ p.currency }}</td><td class="num">{{ p.list_price }}</td><td class="num">{{ p.sale_price }}</td><td class="muted small">{{ p.source }}</td>
+            <td>{{ p.store_name }}</td><td>{{ p.currency }}</td><td class="num">{{ p.list_price }}</td><td class="num">{{ p.sale_price }}</td><td class="muted small">{{ p.source }}</td>
             {% if admin %}<td class="num">
               <form method="post" action="{{ url_for('delete_price', appid=appid, price_id=p.price_id) }}" data-confirm="Delete this price observation?">
                 {{ csrf() }}<button class="danger sm">Delete</button>
@@ -144,7 +164,7 @@
     {% if g.user %}
     <section class="card" id="watch" aria-labelledby="watch-h">
       <h2 id="watch-h">{{ 'In your watchlist' if watch else 'Add to your watchlist' }}</h2>
-      <p class="muted small">Set a target price and the watchlist shows when the latest recorded price reaches it.</p>
+      <p class="muted small">Set a target price and the watchlist shows when the best current price, at any store, reaches it.</p>
       <form method="post" action="{{ url_for('watch', appid=appid) }}" class="form-stack">
         {{ csrf() }}
         <div class="form-grid" style="grid-template-columns: 1fr 90px;">
@@ -197,11 +217,13 @@
       <h3>Add a price observation</h3>
       <form method="post" action="{{ url_for('add_price', appid=appid) }}" class="form-grid" style="grid-template-columns: 1fr 1fr;">
         {{ csrf() }}
+        <label class="full">Store <select name="store_id">{% for s in stores %}<option value="{{ s.store_id }}" {{ 'selected' if s.store_id == 1 }}>{{ s.name }}</option>{% endfor %}</select></label>
         <label>Currency <input name="currency" value="USD" maxlength="3" required></label>
         <label>Observed on <input type="date" name="observed_at"></label>
         <label>List price <input type="number" name="list_price" min="0" step="0.01" required></label>
         <label>Sale price <input type="number" name="sale_price" min="0" step="0.01" required></label>
-        <label class="full">Source <input name="source" maxlength="255" required placeholder="e.g. Steam store"></label>
+        <label class="full">Source <input name="source" maxlength="255" required placeholder="e.g. Store page, checked by hand"></label>
+        <label class="full">Store link (optional) <input type="url" name="store_url" placeholder="https://"></label>
         <div class="full"><button class="block">Add price</button></div>
       </form>
       <h3>Add an announcement</h3>

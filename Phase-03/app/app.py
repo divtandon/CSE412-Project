@@ -140,12 +140,19 @@ def title_matches(words, params):
     return conditions
 
 
+# Price columns for a game card: the best current price, where it is, and how many stores were compared.
+CARD_PRICE = """p.currency, p.list_price, p.sale_price, p.discount_pct, st.name AS store_name,
+       (SELECT count(*) FROM v_store_price sp
+        WHERE sp.steam_appid = p.steam_appid AND sp.currency = p.currency) AS store_count"""
+
+
 def similar_titles(cur, q, adult):
     """'Did you mean' titles for a search with no results, by trigram word similarity (pg_trgm)."""
     cur.execute("SET LOCAL pg_trgm.word_similarity_threshold = 0.35")
-    return fetch(cur, f"""SELECT g.*, p.currency, p.list_price, p.sale_price, p.discount_pct
+    return fetch(cur, f"""SELECT g.*, {CARD_PRICE}
 FROM Game g
 LEFT JOIN v_latest_price p ON p.steam_appid = g.steam_appid AND p.currency = 'USD'
+LEFT JOIN Store st ON st.store_id = p.store_id
 WHERE lower(unaccent(%(q)s)) <%% lower(g.title) {"" if adult else "AND NOT g.is_adult"}
 ORDER BY word_similarity(lower(unaccent(%(q)s)), lower(g.title)) DESC, g.recommendations DESC NULLS LAST
 LIMIT 6""", {"q": q[:100]})
@@ -194,6 +201,7 @@ def day(name):
 
 
 # --- display helpers ---
+@app.template_global()
 def nice_date(d):
     return f"{d:%b} {d.day}, {d.year}"
 
@@ -380,11 +388,12 @@ def catalog():
 
     # One latest price per game: USD when recorded, otherwise the game's other currency.
     sql = f"""SELECT g.steam_appid, g.title, g.release_date, g.coming_soon, g.is_free_to_play, g.critic_score,
-       g.header_image, g.recommendations, g.is_adult, p.currency, p.list_price, p.sale_price, p.discount_pct, r.avg_rating, r.review_count,
+       g.header_image, g.recommendations, g.is_adult, {CARD_PRICE}, r.avg_rating, r.review_count,
        count(*) OVER () AS total
 FROM Game g
 LEFT JOIN (SELECT DISTINCT ON (steam_appid) * FROM v_latest_price
            ORDER BY steam_appid, currency <> 'USD', currency) p ON p.steam_appid = g.steam_appid
+LEFT JOIN Store st ON st.store_id = p.store_id
 LEFT JOIN v_game_rating r ON r.steam_appid = g.steam_appid
 {"WHERE " + " AND ".join(where) if where else ""}
 ORDER BY {SORTS[sort][1]}
@@ -409,16 +418,18 @@ LIMIT {PAGE_SIZE} OFFSET %(offset)s"""
         if not filters and page == 1:  # front page: two featured rows above the full catalog
             spotlight = [
                 ("Critically acclaimed", "Highest critic scores in the catalog", url_for("catalog", sort="score"),
-                 fetch(cur, """SELECT g.*, p.currency, p.list_price, p.sale_price, p.discount_pct
+                 fetch(cur, f"""SELECT g.*, {CARD_PRICE}
                                FROM Game g LEFT JOIN v_latest_price p
                                     ON p.steam_appid = g.steam_appid AND p.currency = 'USD'
+                               LEFT JOIN Store st ON st.store_id = p.store_id
                                WHERE g.critic_score IS NOT NULL AND NOT g.coming_soon AND NOT g.is_adult
                                ORDER BY g.critic_score DESC, g.recommendations DESC NULLS LAST, g.title
                                LIMIT 10""")),
-                ("Deals on popular games", "Biggest recorded USD discounts on games with 1,000+ recommendations",
+                ("Deals on popular games", "Biggest USD discounts at any store, on games with 1,000+ recommendations",
                  url_for("catalog", sort="discount", discounted=1),
-                 fetch(cur, """SELECT g.*, p.currency, p.list_price, p.sale_price, p.discount_pct
+                 fetch(cur, f"""SELECT g.*, {CARD_PRICE}
                                FROM v_latest_price p JOIN Game g ON g.steam_appid = p.steam_appid
+                               JOIN Store st ON st.store_id = p.store_id
                                WHERE p.currency = 'USD' AND p.discount_pct > 0 AND NOT g.coming_soon
                                  AND NOT g.is_adult AND g.recommendations >= 1000
                                ORDER BY p.discount_pct DESC, g.recommendations DESC, g.title LIMIT 10""")),
@@ -463,9 +474,19 @@ def game(appid):
         companies = fetch(cur, """SELECT c.name, gc.company_role FROM GameCompany gc
                                   JOIN Company c ON c.company_id = gc.company_id
                                   WHERE gc.steam_appid = %s ORDER BY gc.company_role, c.name""", (appid,))
-        latest = fetch(cur, "SELECT * FROM v_latest_price WHERE steam_appid = %s ORDER BY currency", (appid,))
-        history = fetch(cur, """SELECT * FROM PriceSnapshot WHERE steam_appid = %s
-                                ORDER BY currency, observed_at DESC NULLS LAST, price_id DESC""", (appid,))
+        latest = fetch(cur, """SELECT p.*, st.name AS store_name FROM v_latest_price p
+                               JOIN Store st ON st.store_id = p.store_id
+                               WHERE p.steam_appid = %s ORDER BY p.currency""", (appid,))
+        offers = fetch(cur, """SELECT p.*, st.name AS store_name FROM v_store_price p
+                               JOIN Store st ON st.store_id = p.store_id
+                               WHERE p.steam_appid = %s AND p.currency = 'USD'
+                               ORDER BY p.sale_price, p.store_id""", (appid,))
+        history = fetch(cur, """SELECT p.*, st.name AS store_name FROM PriceSnapshot p
+                                JOIN Store st ON st.store_id = p.store_id
+                                WHERE p.steam_appid = %s
+                                ORDER BY p.currency, p.observed_at DESC NULLS LAST, st.name, p.price_id DESC""",
+                          (appid,))
+        stores = g.user and g.user["account_role"] == "admin" and fetch(cur, "SELECT * FROM Store ORDER BY name")
         rating = fetch(cur, "SELECT * FROM v_game_rating WHERE steam_appid = %s", (appid,))
         reviews = fetch(cur, """SELECT r.*, u.name FROM Review r JOIN "User" u ON u.user_id = r.user_id
                                 WHERE r.steam_appid = %s ORDER BY r.created_at DESC, r.review_id DESC""", (appid,))
@@ -475,7 +496,7 @@ def game(appid):
         watch = uid and fetch(cur, "SELECT * FROM WatchlistEntry WHERE user_id = %s AND steam_appid = %s",
                               (uid, appid))
     return render_template("game.html", game=found[0], genres=genres, companies=companies,
-                           latest=latest, history=history, rating=rating[0] if rating else None,
+                           latest=latest, offers=offers, history=history, stores=stores or [], rating=rating[0] if rating else None,
                            reviews=reviews, updates=updates, watch=watch[0] if watch else None,
                            mine=next((r for r in reviews if r["user_id"] == uid), None))
 
@@ -487,13 +508,14 @@ def watchlist():
     met = request.args.get("met") == "1"
     with transaction() as cur:
         rows = fetch(cur, f"""SELECT w.*, g.title, g.coming_soon, g.release_date, g.header_image,
-       p.sale_price, p.list_price,
+       p.sale_price, p.list_price, p.store_url, p.store_id, st.name AS store_name,
        COALESCE(w.target_currency, 'USD') AS price_currency, p.observed_at,
        p.sale_price <= w.target_price AS meets_target
 FROM WatchlistEntry w
 JOIN Game g ON g.steam_appid = w.steam_appid
 LEFT JOIN v_latest_price p ON p.steam_appid = w.steam_appid
      AND p.currency = COALESCE(w.target_currency, 'USD')
+LEFT JOIN Store st ON st.store_id = p.store_id
 WHERE w.user_id = %s {"AND p.sale_price <= w.target_price" if met else ""}
 ORDER BY g.title""", (g.user["user_id"],))
         sent = cur.query.decode()
@@ -672,12 +694,32 @@ WHERE release_date IS NOT NULL AND NOT coming_soon
 GROUP BY year
 ORDER BY year DESC
 LIMIT 15"""),
-        ("Biggest recorded USD discounts", """SELECT g.title, p.list_price, p.sale_price, p.discount_pct
+        ("Biggest USD discounts (best store)", """SELECT g.title, st.name AS store, p.list_price, p.sale_price, p.discount_pct
 FROM v_latest_price p
 JOIN Game g ON g.steam_appid = p.steam_appid
+JOIN Store st ON st.store_id = p.store_id
 WHERE p.currency = 'USD' AND p.discount_pct > 0
 ORDER BY p.discount_pct DESC, g.title
 LIMIT 10"""),
+        ("Biggest savings compared with Steam", """SELECT g.title, st.name AS best_store, steam.sale_price AS steam_price,
+       best.sale_price AS best_price, steam.sale_price - best.sale_price AS saving
+FROM v_latest_price best
+JOIN v_store_price steam ON steam.steam_appid = best.steam_appid
+     AND steam.currency = best.currency AND steam.store_id = 1
+JOIN Game g ON g.steam_appid = best.steam_appid
+JOIN Store st ON st.store_id = best.store_id
+WHERE best.currency = 'USD' AND best.sale_price < steam.sale_price AND NOT g.is_adult
+ORDER BY saving DESC, g.title
+LIMIT 10"""),
+        ("Which store has the best price (games sold at 2+ stores)", """SELECT st.name AS store, count(*) AS games,
+       round(avg(p.discount_pct), 1) AS avg_discount_pct
+FROM v_latest_price p
+JOIN Store st ON st.store_id = p.store_id
+WHERE p.currency = 'USD'
+  AND p.steam_appid IN (SELECT steam_appid FROM v_store_price
+                        WHERE currency = 'USD' GROUP BY steam_appid HAVING count(*) >= 2)
+GROUP BY st.store_id, st.name
+ORDER BY games DESC, store"""),
         ("Top community ratings (2 or more reviews)", """SELECT g.title, r.avg_rating, r.review_count
 FROM v_game_rating r
 JOIN Game g ON g.steam_appid = r.steam_appid
@@ -690,6 +732,7 @@ LIMIT 10"""),
        (SELECT count(*) FROM Game WHERE coming_soon) AS upcoming,
        (SELECT count(*) FROM Company) AS companies,
        (SELECT count(*) FROM v_latest_price) AS prices,
+       (SELECT count(*) FROM Store) AS stores,
        (SELECT count(*) FROM Review) AS reviews,
        (SELECT round(avg(rating), 2) FROM Review) AS avg_rating""")
         totals = cur.fetchone()
@@ -777,11 +820,14 @@ def delete_game(appid):
 @app.route("/admin/game/<int:appid>/price", methods=["POST"])
 @admin_required
 def add_price(appid):
+    url = text("store_url")
+    if url and not url.startswith("https://"):
+        raise BadInput("The store link must start with https://")
     write("""INSERT INTO PriceSnapshot (steam_appid, currency, list_price, sale_price, source,
-                                        imported_at, observed_at)
-             VALUES (%s, %s, %s, %s, %s, now(), %s)""",
+                                        imported_at, observed_at, store_id, store_url)
+             VALUES (%s, %s, %s, %s, %s, now(), %s, COALESCE(%s, 1), %s)""",
           (appid, (text("currency") or "").upper() or None, money("list_price"), money("sale_price"),
-           text("source"), day("observed_at")), "Price observation added")
+           text("source"), day("observed_at"), whole("store_id", "Store"), url), "Price observation added")
     return back_to_game(appid)
 
 

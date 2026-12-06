@@ -13,7 +13,7 @@
   <div class="stat"><div class="value">{{ '{:,}'.format(totals.games - totals.upcoming) }}</div><div class="label">Released</div></div>
   <div class="stat"><div class="value">{{ '{:,}'.format(totals.upcoming) }}</div><div class="label">Coming soon</div></div>
   <div class="stat"><div class="value">{{ '{:,}'.format(totals.companies) }}</div><div class="label">Developers and publishers</div></div>
-  <div class="stat"><div class="value">{{ '{:,}'.format(totals.prices) }}</div><div class="label">Latest price records</div></div>
+  <div class="stat"><div class="value">{{ '{:,}'.format(totals.prices) }}</div><div class="label">Current prices across {{ totals.stores }} store{{ 's' if totals.stores != 1 }}</div></div>
   <div class="stat"><div class="value">{{ totals.reviews }}</div><div class="label">Community reviews{% if totals.avg_rating %} · avg {{ totals.avg_rating }}★{% endif %}</div></div>
 </div>
 

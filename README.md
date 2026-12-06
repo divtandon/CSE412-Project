@@ -4,7 +4,7 @@ CSE 412 Database Management, Fall 2026, Arizona State University. Group 40.
 
 Team: Shivraj Jadeja, Divyanshu Tandon, Shivansh Goyal, Dikshant Sharma
 
-Games Tracker is a web application backed by a PostgreSQL database. Users can search a catalog of 24,177 Steam games, compare recorded prices, read and write reviews, and keep a private watchlist with target prices. Administrators manage games, prices and announcements.
+Games Tracker is a web application backed by a PostgreSQL database. Users can search a catalog of 24,177 Steam games, compare prices across stores, read and write reviews, and keep a private watchlist with target prices. Administrators manage games, prices and announcements.
 
 ## Project phases
 

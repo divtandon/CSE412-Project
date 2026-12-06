@@ -7,21 +7,24 @@ A Flask web application that uses the PostgreSQL database from Phase 02. The cat
 - Search the catalog by title, genre, company, release year and release status (released or coming soon); sort by best match, popularity, date, upcoming release, title, critic score, price or discount
 - Forgiving title search: punctuation, accents, spacing and word order do not matter ("repo" finds R.E.P.O., "gate baldur" finds Baldur's Gate 3), abbreviations work ("gta", "cs2", "rdr"), typos get "Did you mean" suggestions, and the header search box suggests games while you type
 - Adult-only games are hidden unless the visitor chooses to include them
-- Game pages with cover art, description, genres, companies, price history (August and September 2025), reviews and update announcements
+- Game pages with cover art, description, genres, companies, price history, reviews and update announcements
+- Price comparison across stores: for 545 of the most popular paid games, current prices from 13 PC game stores (Steam, GOG, Fanatical, Green Man Gaming and others). Each game page lists where to buy with the best price marked, and catalog cards show the cheapest store
 - Register, log in and delete your own account
-- Watchlist with notes and target prices; shows which games have reached the target
+- Watchlist with notes and target prices; shows which games have reached the target at any store, and where
 - One review per user per game, with an average rating
 - Administrators can add, edit and delete games, add price observations and announcements, and remove reviews
 - Administrators can switch on an SQL panel (the **SQL** switch in the header) that shows the query behind each list and the statement sent for each change; it is off by default
-- Insights page with summary queries (release status, most recommended, genre, company, year, discount, rating)
+- Insights page with summary queries (release status, most recommended, genre, company, year, discount, savings compared with Steam, best store, rating)
 
 ## Structure
 
 ```text
 app/        app.py, templates/, static/ (CSS and JS), requirements.txt, test_app.py
 database/   gamestracker_dump.sql (full database), phase3.sql (changes on top of Phase 02),
-            expand_catalog.sql and expansion/ (the larger catalog)
-scripts/    expand_catalog.py (builds database/expansion/ from Steam Dataset 2025)
+            expand_catalog.sql and expansion/ (the larger catalog),
+            add_stores.sql and stores/ (prices from other stores)
+scripts/    expand_catalog.py (builds database/expansion/ from Steam Dataset 2025),
+            fetch_store_prices.py (builds database/stores/ from the CheapShark API)
 report/     Application manual (Group40.pdf) and screenshots
 ```
 
@@ -39,7 +42,7 @@ $env:PGPASSWORD = "your_postgres_password"
 & "$bin\psql.exe" -U postgres -h 127.0.0.1 -d gamestracker_team -v ON_ERROR_STOP=1 -f database\gamestracker_dump.sql
 ```
 
-If you already built `gamestracker_team` in Phase 02, run `database\phase3.sql` and then `database\expand_catalog.sql` on it (from the `Phase-03` folder) instead of importing the dump.
+If you already built `gamestracker_team` in Phase 02, run `database\phase3.sql`, `database\expand_catalog.sql` and then `database\add_stores.sql` on it (from the `Phase-03` folder) instead of importing the dump.
 
 2. Install and run the app:
 
@@ -71,7 +74,8 @@ Database settings can be changed with the environment variables `PGDATABASE`, `P
 
 - Salted password hashes for the sample users
 - Unique index on `lower(email)` and three-letter currency checks
-- Views `v_latest_price` and `v_game_rating`
+- `Store` table and `PriceSnapshot.store_id` (every Phase 02 price is a Steam price) and `PriceSnapshot.store_url`
+- Views `v_store_price` (each store's current price), `v_latest_price` (the best current price: the cheapest store) and `v_game_rating`
 - Indexes on columns used for joins and filters
 - `Game.coming_soon`, Steam's flag for games that were not released when the data was collected (1,203 of the 5,000 Phase 02 games). Their dates are planned dates, so the app shows them as "Coming soon" instead of as release dates. It also fills in two release dates that Phase 02 could not read.
 - Search: the `pg_trgm` and `unaccent` extensions, functions `search_key`, `search_words` and `search_initials`, and generated columns `Game.title_key`, `title_words` and `title_initials` (PostgreSQL keeps them up to date when a title changes) with trigram indexes, so substring, abbreviation and similarity ("did you mean") searches take milliseconds
@@ -87,3 +91,7 @@ Phase 02 loaded a random sample of 5,000 games, so most well-known games were mi
 - Indexes for the popularity sort and the adult filter
 
 The script is only needed to rebuild `database/expansion/`; the dump already contains the result. The full dataset is not stored in the repository because of its size.
+
+## Store prices (add_stores.sql)
+
+Steam Dataset 2025 only has Steam prices. `scripts/fetch_store_prices.py` asks the free [CheapShark API](https://apidocs.cheapshark.com/) for the current US-dollar price of the most popular paid games at every store it tracks (545 games it lists, 2,441 prices), and writes `database/stores/`. `add_stores.sql` adds the stores to `Store` and the prices to `PriceSnapshot`, with links to each store (through CheapShark). Steam's current price is fetched too, so every store is compared on the same day. `v_store_price` leaves out a store's price when it is more than 30 days older than the game's newest price, so a 2025 snapshot is never compared with a December 2026 price.

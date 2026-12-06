@@ -48,24 +48,48 @@ CREATE INDEX IF NOT EXISTS idx_watchlist_game ON WatchlistEntry (steam_appid);
 CREATE INDEX IF NOT EXISTS idx_gameupdate_game ON GameUpdate (steam_appid);
 CREATE INDEX IF NOT EXISTS idx_gameupdate_user ON GameUpdate (user_id);
 
--- 4. Views: derived values are calculated, never stored.
--- Latest price per game and currency; undated snapshots rank after dated ones.
+-- 4. Stores. Phase 02 recorded Steam prices only. A price now says which store it was seen at, so the
+-- app can compare stores. Store ids follow CheapShark's numbering (Steam is 1); every earlier price
+-- is a Steam price, which the default fills in.
+CREATE TABLE IF NOT EXISTS Store (
+    store_id INTEGER PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE
+);
+INSERT INTO Store (store_id, name) VALUES (1, 'Steam') ON CONFLICT (store_id) DO NOTHING;
+ALTER TABLE PriceSnapshot ADD COLUMN IF NOT EXISTS store_id INTEGER NOT NULL DEFAULT 1 REFERENCES Store (store_id);
+ALTER TABLE PriceSnapshot ADD COLUMN IF NOT EXISTS store_url TEXT CHECK (store_url LIKE 'https://%');
+CREATE INDEX IF NOT EXISTS idx_pricesnapshot_store ON PriceSnapshot (store_id);
+
+-- 5. Views: derived values are calculated, never stored.
+-- Current price at each store: the store's latest observation per game and currency, leaving out
+-- stores last seen more than 30 days before the game's newest observation (an old Steam price is
+-- not compared with this week's GOG price). Undated observations rank after dated ones.
+CREATE OR REPLACE VIEW v_store_price AS
+SELECT price_id, steam_appid, currency, list_price, sale_price, discount_pct,
+       source, observed_at, imported_at, store_id, store_url
+FROM (SELECT DISTINCT ON (steam_appid, currency, store_id)
+             *, CASE WHEN list_price > 0
+                     THEN round(100 * (list_price - sale_price) / list_price)
+                     ELSE 0 END AS discount_pct,
+             max(observed_at) OVER (PARTITION BY steam_appid, currency) AS newest
+      FROM PriceSnapshot
+      ORDER BY steam_appid, currency, store_id, observed_at DESC NULLS LAST, imported_at DESC, price_id DESC) s
+WHERE newest IS NULL OR observed_at >= newest - interval '30 days';
+
+-- Best current price per game and currency: the cheapest store (Steam first on a tie).
 CREATE OR REPLACE VIEW v_latest_price AS
 SELECT DISTINCT ON (steam_appid, currency)
-       price_id, steam_appid, currency, list_price, sale_price,
-       CASE WHEN list_price > 0
-            THEN round(100 * (list_price - sale_price) / list_price)
-            ELSE 0 END AS discount_pct,
-       source, observed_at, imported_at
-FROM PriceSnapshot
-ORDER BY steam_appid, currency, observed_at DESC NULLS LAST, imported_at DESC, price_id DESC;
+       price_id, steam_appid, currency, list_price, sale_price, discount_pct,
+       source, observed_at, imported_at, store_id, store_url
+FROM v_store_price
+ORDER BY steam_appid, currency, sale_price, store_id;
 
 CREATE OR REPLACE VIEW v_game_rating AS
 SELECT steam_appid, round(avg(rating), 2) AS avg_rating, count(*) AS review_count
 FROM Review
 GROUP BY steam_appid;
 
--- 5. Release status. Steam's appdetails marks unreleased games with coming_soon, but
+-- 6. Release status. Steam's appdetails marks unreleased games with coming_soon, but
 -- Phase 02 did not keep that flag, so planned dates (some as late as 2034) looked like
 -- release dates. In the Steam Dataset 2025 snapshot (collected 2025-08-31) the coming-soon
 -- games are exactly those with no full date or a date after the snapshot, except nine
@@ -90,7 +114,7 @@ END $$;
 
 CREATE INDEX IF NOT EXISTS idx_game_status_date ON Game (coming_soon, release_date);
 
--- 6. Search. Titles are compared by a search key: lower case, accents removed, and everything
+-- 7. Search. Titles are compared by a search key: lower case, accents removed, and everything
 -- that is not a letter or digit dropped, so "repo" finds "R.E.P.O." and "pokemon" finds "Pokémon".
 -- The keys are generated columns: PostgreSQL computes them whenever a title changes, so searches
 -- read them instead of recomputing them for every row. Trigram indexes make substring and
