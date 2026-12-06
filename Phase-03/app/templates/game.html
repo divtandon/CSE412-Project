@@ -28,6 +28,7 @@
         <div><dt>Developer</dt><dd>{% for c in devs %}<a href="{{ url_for('catalog', company=c) }}">{{ c }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">Not recorded</span>{% endfor %}</dd></div>
         <div><dt>Publisher</dt><dd>{% for c in pubs %}<a href="{{ url_for('catalog', company=c) }}">{{ c }}</a>{{ ', ' if not loop.last }}{% else %}<span class="muted">Not recorded</span>{% endfor %}</dd></div>
         <div><dt>{{ 'Release' if game.coming_soon else 'Released' }}</dt><dd>{{ release_label(game) }}</dd></div>
+        <div><dt>Steam reviews</dt><dd>{% if steam and steam.label %}<a href="#steam-h" class="steam-pct {{ 'good' if steam.pct_positive >= 70 else 'warn' if steam.pct_positive >= 40 else 'bad' }}">{{ steam.label }}</a> <span class="muted small">{{ steam.pct_positive }}% of {{ steam.sampled }} recent</span>{% else %}<span class="muted">Not enough reviews</span>{% endif %}</dd></div>
         <div><dt>Community rating</dt><dd>{% if rating %}{{ stars(rating.avg_rating) }} {{ rating.avg_rating }} <span class="muted small">({{ rating.review_count }})</span>{% else %}<span class="muted">No reviews yet</span>{% endif %}</dd></div>
       </dl>
       <div class="hero-actions">
@@ -107,6 +108,39 @@
       </div>
       {% endif %}
     </section>
+
+    {% if steam %}
+    <section class="card" aria-labelledby="steam-h">
+      <div class="card-head"><h2 id="steam-h">Steam reviews</h2>
+        <a class="small" href="https://steamcommunity.com/app/{{ appid }}/reviews/" rel="noopener noreferrer" target="_blank">All reviews on Steam ↗</a></div>
+      {% set tone = 'good' if steam.pct_positive >= 70 else 'warn' if steam.pct_positive >= 40 else 'bad' %}
+      {% if steam.label %}
+      <div class="steam-summary">
+        <span class="steam-big {{ tone }}">{{ steam.pct_positive }}%</span>
+        <div>
+          <b class="steam-pct {{ tone }}">{{ steam.label }}</b>
+          <div class="muted small">{{ steam.positive }} of {{ steam.sampled }} recent Steam reviews recommend it</div>
+          <div class="bar-track" role="img" aria-label="{{ steam.pct_positive }}% positive"><div class="bar {{ tone }}" style="width: {{ steam.pct_positive }}%"></div></div>
+        </div>
+      </div>
+      {% else %}
+      <p class="muted">Only {{ steam.sampled }} recent Steam review{{ 's' if steam.sampled != 1 }} in the sample, too few for a score
+        ({{ steam.positive }} recommend{{ 's' if steam.positive == 1 }} it).</p>
+      {% endif %}
+      {% for r in steam_reviews %}
+      <article class="review steam-review">
+        <span class="avatar {{ 'good' if r.voted_up else 'bad' }}" aria-hidden="true">{{ '👍' if r.voted_up else '👎' }}</span>
+        <div>
+          <div class="who"><b>{{ 'Recommended' if r.voted_up else 'Not recommended' }}</b>
+            <span class="muted small">{% if r.playtime_hours is not none %}{{ '{:,}'.format(r.playtime_hours) }} h played · {% endif %}{{ nice_date(r.posted_on) }}{% if r.votes_up %} · {{ '{:,}'.format(r.votes_up) }} found it helpful{% endif %}</span></div>
+          <p>{{ r.review_text }}</p>
+        </div>
+      </article>
+      {% endfor %}
+      <p class="muted small source">Recent reviews by Steam players, collected September 2025 (Steam Dataset 2025, CC BY 4.0).
+        The score covers up to 100 recent reviews, so it can differ from Steam's all-time score.</p>
+    </section>
+    {% endif %}
 
     <section class="card" aria-labelledby="reviews">
       <div class="card-head"><h2 id="reviews">Community reviews</h2>{% if rating %}<span class="muted small">{{ rating.review_count }} review{{ 's' if rating.review_count != 1 }}</span>{% endif %}</div>

@@ -23,9 +23,11 @@ A Flask web application that uses the PostgreSQL database from Phase 02. The cat
 app/        app.py, templates/, static/ (CSS and JS), requirements.txt, test_app.py
 database/   gamestracker_dump.sql (full database), phase3.sql (changes on top of Phase 02),
             expand_catalog.sql and expansion/ (the larger catalog),
-            add_stores.sql and stores/ (prices from other stores)
+            add_stores.sql and stores/ (prices from other stores),
+            add_steam_reviews.sql and steam_reviews/ (Steam player reviews)
 scripts/    expand_catalog.py (builds database/expansion/ from Steam Dataset 2025),
-            fetch_store_prices.py (builds database/stores/ from the CheapShark API)
+            fetch_store_prices.py (builds database/stores/ from the CheapShark API),
+            steam_reviews.py (builds database/steam_reviews/ from Steam Dataset 2025)
 report/     Application manual (Group40.pdf) and screenshots
 ```
 
@@ -43,7 +45,7 @@ $env:PGPASSWORD = "your_postgres_password"
 & "$bin\psql.exe" -U postgres -h 127.0.0.1 -d gamestracker_team -v ON_ERROR_STOP=1 -f database\gamestracker_dump.sql
 ```
 
-If you already built `gamestracker_team` in Phase 02, run `database\phase3.sql`, `database\expand_catalog.sql` and then `database\add_stores.sql` on it (from the `Phase-03` folder) instead of importing the dump.
+If you already built `gamestracker_team` in Phase 02, run `database\phase3.sql`, `database\expand_catalog.sql`, `database\add_stores.sql` and then `database\add_steam_reviews.sql` on it (from the `Phase-03` folder) instead of importing the dump.
 
 2. Install and run the app:
 
@@ -97,3 +99,12 @@ The script is only needed to rebuild `database/expansion/`; the dump already con
 ## Store prices (add_stores.sql)
 
 Steam Dataset 2025 only has Steam prices. `scripts/fetch_store_prices.py` asks the free [CheapShark API](https://apidocs.cheapshark.com/) for the current US-dollar price of the most popular paid games at every store it tracks (545 games it lists, 2,441 prices), and writes `database/stores/`. `add_stores.sql` adds the stores to `Store` and the prices to `PriceSnapshot`, with links to each store (through CheapShark). Steam's current price is fetched too, so every store is compared on the same day. `v_store_price` leaves out a store's price when it is more than 30 days older than the game's newest price, so a 2025 snapshot is never compared with a December 2026 price.
+
+## Steam reviews (add_steam_reviews.sql)
+
+Steam Dataset 2025 also has about one million Steam player reviews: up to 100 recent reviews for each game, collected in September 2025. `scripts/steam_reviews.py` reads them for the games in the catalog and writes `database/steam_reviews/`. `add_steam_reviews.sql` loads two tables:
+
+- `SteamReviewSummary`: for 21,929 games, how many reviews were sampled and how many recommend the game.
+- `SteamReview`: up to three of the most helpful English reviews for the 6,868 games with at least 10 sampled reviews (two that recommend the game and one that does not, when there are). Reviews with slurs or explicit words are skipped.
+
+`v_steam_score` turns the summary into a percentage and Steam's wording (Very Positive, Mixed and so on). Like Steam, it shows no score below 10 reviews and uses "Very" only from 50. Game pages show the score and the reviews; cards show the percentage. Because it is a recent sample, the score can differ from Steam's all-time score. Steam's live review API blocks automated requests, so the dataset is used instead.

@@ -6,6 +6,8 @@ import re
 import uuid
 from datetime import date, timedelta
 
+import psycopg2
+
 from app import app, transaction
 
 APPID = 999999999
@@ -221,7 +223,28 @@ def main():
                 cur.execute("DELETE FROM PriceSnapshot WHERE steam_appid = %s", (APPID,))
                 cur.execute("DELETE FROM Store WHERE store_id = 999999")
 
-        # deleting a game also removes its genre, company and price rows, in one transaction
+        # Steam reviews: a score needs 10 sampled reviews, Steam's wording, quotes on the page and the card
+        with transaction() as cur:
+            cur.execute("INSERT INTO SteamReviewSummary VALUES (%s, 9, 9, DATE '2025-09-01')", (APPID,))
+        assert one("SELECT label FROM v_steam_score WHERE steam_appid = %s", (APPID,)) is None
+        assert "too few for a score" in admin.get(f"/game/{APPID}").data.decode()
+        with transaction() as cur:
+            cur.execute("UPDATE SteamReviewSummary SET sampled = 60, positive = 45 WHERE steam_appid = %s", (APPID,))
+            cur.execute("INSERT INTO SteamReview VALUES (-1, %s, false, 'Self check review text', 2.5, 3, "
+                        "DATE '2025-08-01')", (APPID,))
+        assert one("SELECT label FROM v_steam_score WHERE steam_appid = %s", (APPID,)) == "Mostly Positive"
+        page = admin.get(f"/game/{APPID}").data.decode()
+        assert "75%" in page and "Not recommended" in page and "Self check review text" in page
+        assert "75% positive" in admin.get("/?q=Self+Check+2").data.decode()
+        ok = False
+        try:
+            with transaction() as cur:
+                cur.execute("UPDATE SteamReviewSummary SET positive = 61 WHERE steam_appid = %s", (APPID,))
+        except psycopg2.Error:
+            ok = True
+        assert ok, "positive cannot exceed sampled"
+
+        # deleting a game also removes its genre, company, price and Steam review rows, in one transaction
         post(admin, f"/admin/game/{APPID}/price", currency="USD", list_price="5", sale_price="5", source="x")
         with transaction() as cur:
             cur.execute("INSERT INTO GameGenre SELECT %s, min(genre_id) FROM Genre", (APPID,))
@@ -229,12 +252,12 @@ def main():
         r = post(admin, f"/admin/game/{APPID}/delete")
         assert b"Game deleted" in r.data
         assert one("SELECT 1 FROM Game WHERE steam_appid = %s", (APPID,)) is None
-        for table in ("GameGenre", "GameCompany", "PriceSnapshot"):
+        for table in ("GameGenre", "GameCompany", "PriceSnapshot", "SteamReview", "SteamReviewSummary"):
             assert one(f"SELECT 1 FROM {table} WHERE steam_appid = %s", (APPID,)) is None, table
         print("All checks passed.")
     finally:
         with transaction() as cur:
-            for table in ("PriceSnapshot", "Review", "WatchlistEntry", "GameUpdate", "GameGenre", "GameCompany",
+            for table in ("SteamReview", "SteamReviewSummary", "PriceSnapshot", "Review", "WatchlistEntry", "GameUpdate", "GameGenre", "GameCompany",
                           "Game"):
                 cur.execute(f"DELETE FROM {table} WHERE steam_appid = %s", (APPID,))
             cur.execute('DELETE FROM "User" WHERE email = %s', (EMAIL,))

@@ -26,6 +26,12 @@
 {% if value is not none %}<span class="score {{ 'good' if value >= 75 else 'warn' if value >= 50 else 'bad' }}" title="Critic score {{ value }} / 100">{{ value }}</span>{% endif %}
 {%- endmacro %}
 
+{# share of recent Steam reviews that recommend the game, in Steam's words on hover #}
+{% macro steam_pct(x) -%}
+<span class="steam-pct {{ 'good' if x.steam_pct >= 70 else 'warn' if x.steam_pct >= 40 else 'bad' }}"
+      title="Steam reviews: {{ x.steam_label }} ({{ x.steam_pct }}% of {{ x.steam_sampled }} recent reviews recommend it){% if x.recommendations %} · {{ '{:,}'.format(x.recommendations) }} recommendations in all{% endif %}">{{ x.steam_pct }}% positive</span>
+{%- endmacro %}
+
 {% macro stars(avg) -%}
 <span class="stars" style="--r: {{ avg or 0 }}" role="img" aria-label="{{ avg }} out of 5 stars">★★★★★</span>
 {%- endmacro %}
@@ -44,7 +50,7 @@
   </div>
   <div class="body">
     <h3><a href="{{ url_for('game', appid=x.steam_appid) }}">{{ x.title }}</a></h3>
-    <div class="meta">{{ release_label(x) }}{% if x.recommendations %} · <span title="{{ '{:,}'.format(x.recommendations) }} Steam recommendations">👍 {{ x.recommendations|compact }}</span>{% endif %}{% if x.review_count %} · {{ stars(x.avg_rating) }} <span class="small">({{ x.review_count }})</span>{% endif %}</div>
+    <div class="meta">{{ release_label(x) }}{% if x.steam_pct is not none %} · {{ steam_pct(x) }}{% elif x.recommendations %} · <span title="{{ '{:,}'.format(x.recommendations) }} Steam recommendations">👍 {{ x.recommendations|compact }}</span>{% endif %}{% if x.review_count %} · {{ stars(x.avg_rating) }} <span class="small">({{ x.review_count }})</span>{% endif %}</div>
     {% if tags %}<div class="tags" title="{{ tags|join(', ') }}">{{ tags|join(' · ') }}</div>{% endif %}
     <div class="foot">{{ price(x) }}{% if x.store_count and x.store_count > 1 %}<span class="store-note" title="Cheapest of {{ x.store_count }} stores">at {{ x.store_name }}</span>{% endif %}</div>
   </div>

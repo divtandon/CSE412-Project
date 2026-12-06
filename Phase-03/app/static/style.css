@@ -513,3 +513,22 @@ a.hbar:hover .hbar-label { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Steam reviews: score chip on cards, summary and quotes on the game page */
+.steam-pct { font-weight: 700; white-space: nowrap; }
+.steam-pct.good, .steam-big.good { color: var(--good); }
+.steam-pct.warn, .steam-big.warn { color: var(--warn); }
+.steam-pct.bad, .steam-big.bad { color: var(--bad); }
+a.steam-pct:hover { text-decoration: underline; }
+.steam-summary { display: flex; align-items: center; gap: 16px; margin: 4px 0 8px; }
+.steam-summary > div { flex: 1; min-width: 0; }
+.steam-summary .bar-track { margin-top: 8px; border-radius: 4px; }
+.steam-summary .bar { border-radius: 4px; }
+.bar.good { background: var(--good); }
+.bar.warn { background: var(--warn); }
+.bar.bad { background: var(--bad); }
+.steam-big { font-size: 2.4rem; font-weight: 800; line-height: 1; }
+.steam-review .avatar { font-size: 1.1rem; }
+.steam-review .avatar.good { background: rgba(74, 222, 128, .12); }
+.steam-review .avatar.bad { background: rgba(248, 113, 113, .12); }
+.source { margin: 10px 0 0; }

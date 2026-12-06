@@ -151,7 +151,10 @@ POPULARITY_JOIN = """LEFT JOIN (SELECT replaced_by, max(recommendations) AS reco
 # Price columns for a game card: the best current price, where it is, and how many stores were compared.
 CARD_PRICE = """p.currency, p.list_price, p.sale_price, p.discount_pct, st.name AS store_name,
        (SELECT count(*) FROM v_store_price sp
-        WHERE sp.steam_appid = p.steam_appid AND sp.currency = p.currency) AS store_count"""
+        WHERE sp.steam_appid = p.steam_appid AND sp.currency = p.currency) AS store_count,
+       ss.pct_positive AS steam_pct, ss.label AS steam_label, ss.sampled AS steam_sampled"""
+# Steam review score for a card, shown only when the sample has 10 or more reviews (label is not null).
+STEAM_JOIN = "LEFT JOIN v_steam_score ss ON ss.steam_appid = g.steam_appid AND ss.label IS NOT NULL"
 
 
 def similar_titles(cur, q, adult):
@@ -161,6 +164,7 @@ def similar_titles(cur, q, adult):
 FROM Game g
 LEFT JOIN v_latest_price p ON p.steam_appid = g.steam_appid AND p.currency = 'USD'
 LEFT JOIN Store st ON st.store_id = p.store_id
+{STEAM_JOIN}
 WHERE lower(unaccent(%(q)s)) <%% lower(g.title) {"" if adult else "AND NOT g.is_adult"}
 ORDER BY word_similarity(lower(unaccent(%(q)s)), lower(g.title)) DESC, g.recommendations DESC NULLS LAST
 LIMIT 6""", {"q": q[:100]})
@@ -405,6 +409,7 @@ FROM Game g
 LEFT JOIN (SELECT DISTINCT ON (steam_appid) * FROM v_latest_price
            ORDER BY steam_appid, currency <> 'USD', currency) p ON p.steam_appid = g.steam_appid
 LEFT JOIN Store st ON st.store_id = p.store_id
+{STEAM_JOIN}
 LEFT JOIN v_game_rating r ON r.steam_appid = g.steam_appid
 {"WHERE " + " AND ".join(where) if where else ""}
 ORDER BY {SORTS[sort][1]}
@@ -432,7 +437,7 @@ LIMIT {PAGE_SIZE} OFFSET %(offset)s"""
                  fetch(cur, f"""SELECT g.*, {CARD_PRICE}
                                FROM Game g LEFT JOIN v_latest_price p
                                     ON p.steam_appid = g.steam_appid AND p.currency = 'USD'
-                               LEFT JOIN Store st ON st.store_id = p.store_id
+                               LEFT JOIN Store st ON st.store_id = p.store_id {STEAM_JOIN}
                                WHERE g.critic_score IS NOT NULL AND NOT g.coming_soon AND NOT g.is_adult
                                  AND NOT g.delisted
                                ORDER BY g.critic_score DESC, g.recommendations DESC NULLS LAST, g.title
@@ -441,7 +446,7 @@ LIMIT {PAGE_SIZE} OFFSET %(offset)s"""
                  url_for("catalog", sort="discount", discounted=1),
                  fetch(cur, f"""SELECT g.*, {CARD_PRICE}
                                FROM v_latest_price p JOIN Game g ON g.steam_appid = p.steam_appid
-                               JOIN Store st ON st.store_id = p.store_id
+                               JOIN Store st ON st.store_id = p.store_id {STEAM_JOIN}
                                WHERE p.currency = 'USD' AND p.discount_pct > 0 AND NOT g.coming_soon
                                  AND NOT g.is_adult AND NOT g.delisted AND g.recommendations >= 1000
                                ORDER BY p.discount_pct DESC, g.recommendations DESC, g.title LIMIT 10""")),
@@ -511,6 +516,9 @@ def game(appid):
         replaces = fetch(cur, "SELECT steam_appid, title, recommendations FROM Game WHERE replaced_by = %s "
                               "ORDER BY title", (appid,))
         rating = fetch(cur, "SELECT * FROM v_game_rating WHERE steam_appid = %s", (appid,))
+        steam = fetch(cur, "SELECT * FROM v_steam_score WHERE steam_appid = %s", (appid,))
+        steam_reviews = fetch(cur, """SELECT * FROM SteamReview WHERE steam_appid = %s
+                                      ORDER BY voted_up DESC, votes_up DESC, review_id""", (appid,))
         reviews = fetch(cur, """SELECT r.*, u.name FROM Review r JOIN "User" u ON u.user_id = r.user_id
                                 WHERE r.steam_appid = %s ORDER BY r.created_at DESC, r.review_id DESC""", (appid,))
         updates = fetch(cur, """SELECT gu.*, u.name AS author FROM GameUpdate gu
@@ -521,6 +529,7 @@ def game(appid):
     return render_template("game.html", game=found[0], genres=genres, companies=companies,
                            latest=latest, offers=offers, history=history, stores=stores or [],
                            replacement=replacement[0] if replacement else None, replaces=replaces, rating=rating[0] if rating else None,
+                           steam=steam[0] if steam else None, steam_reviews=steam_reviews,
                            reviews=reviews, updates=updates, watch=watch[0] if watch else None,
                            mine=next((r for r in reviews if r["user_id"] == uid), None))
 
@@ -968,7 +977,7 @@ def game_form(appid=None):
 
 # Catalog data that belongs to a game and goes with it. Reviews and watchlist entries belong
 # to users, so their foreign keys still block the delete.
-GAME_PARTS = ("GameGenre", "GameCompany", "PriceSnapshot", "GameUpdate")
+GAME_PARTS = ("GameGenre", "GameCompany", "PriceSnapshot", "GameUpdate", "SteamReview", "SteamReviewSummary")
 
 
 @app.route("/admin/game/<int:appid>/delete", methods=["POST"])
