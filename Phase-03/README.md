@@ -2,6 +2,17 @@
 
 A Flask web application that uses the PostgreSQL database from Phase 02. The catalog has 24,177 Steam games: the 5,000 sampled in Phase 02 plus every popular game (one with Steam recommendations) in the full Steam Dataset 2025.
 
+![Home page with featured rows and the catalog](images/home.jpg)
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Search suggestions while typing](images/search.jpg) **Search** suggests games while you type and forgives punctuation, accents and typos. | ![Game page with prices at every store](images/game.jpg) **Game pages** show the best price, where to buy it and the game's details. |
+| ![Steam reviews on a game page](images/steam_reviews.jpg) **Steam reviews**: the share of recent reviews that recommend the game, with the most helpful ones. | ![Watchlist with target prices](images/watchlist.jpg) **Watchlist**: target prices compared with the best current price at any store. |
+| ![Insights charts](images/insights.jpg) **Insights**: charts calculated by PostgreSQL, each with a table view. | ![Coming soon page](images/upcoming.jpg) **Coming soon**: upcoming games by release date. |
+| ![SQL shown after an insert](images/admin_sql.jpg) **Administrators** add, edit and delete records and can show the SQL behind each change. | ![Game page on a phone](images/game_phone.jpg) **Phones**: every page works on a small screen. |
+
 ## Features
 
 - Search the catalog by title, genre, company, release year and release status (released or coming soon); sort by best match, popularity, date, upcoming release, title, critic score, price or discount
@@ -29,7 +40,8 @@ database/   gamestracker_dump.sql (full database), phase3.sql (changes on top of
 scripts/    expand_catalog.py (builds database/expansion/ from Steam Dataset 2025),
             fetch_store_prices.py (builds database/stores/ from the CheapShark API),
             steam_reviews.py (builds database/steam_reviews/ from Steam Dataset 2025)
-report/     Application manual (Group40.pdf) and screenshots
+report/     Application manual (Group40.pdf and .docx), demo slides and the manual's screenshots
+images/     Screenshots used in this README
 ```
 
 ## Setup

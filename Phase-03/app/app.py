@@ -33,9 +33,9 @@ SORTS = {  # whitelist: ORDER BY cannot be a query parameter
     # then titles with a word starting with it, then the rest; in each group games still sold
     # come before unlisted ones, then popular games first
     "relevance": ("Best match", """CASE WHEN g.title_key = search_key(%(q)s) THEN 0
-                    WHEN g.title_key LIKE search_key(%(q)s) || '%%' THEN 1
-                    WHEN g.title_words LIKE '%% ' || search_key(%(first)s) || '%%' THEN 2
-                    ELSE 3 END, g.delisted, GREATEST(g.recommendations, old.recommendations) DESC NULLS LAST,
+                    WHEN g.title_key LIKE search_key(%(q)s) || '%%'
+                      OR g.title_words LIKE '%% ' || search_key(%(first)s) || '%%' THEN 1
+                    ELSE 2 END, g.delisted, GREATEST(g.recommendations, old.recommendations) DESC NULLS LAST,
                     g.title"""),
     # a game that replaced an unlisted one also counts the old version's recommendations (POPULARITY_JOIN)
     "popular": ("Most popular", "GREATEST(g.recommendations, old.recommendations) DESC NULLS LAST, g.delisted, g.title"),
