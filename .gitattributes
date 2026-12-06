@@ -1,0 +1,7 @@
+*.sql text eol=lf
+*.csv -text
+*.gz binary
+*.png binary
+*.pdf binary
+*.docx binary
+*.pptx binary
