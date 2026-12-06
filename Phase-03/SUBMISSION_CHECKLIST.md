@@ -27,6 +27,22 @@ This audit does not change the existing application, database, report, screensho
 | Report formatting | Ready | Arial 12 pt, 1.15 spacing, justified body text and left-aligned headings match the assignment guidance. |
 | Canvas ZIP | Needs final packaging | Create one ZIP containing the final PDF, complete source code and database files. |
 
+## Phase 1 and Phase 2 reference check
+
+| Reference | Cross-check result |
+|---|---|
+| Application scope | Phase 1 defines the same Games Tracker scope used in Phase 3: catalog search, prices, reviews, personal watchlists, and visitor, user and administrator roles. |
+| Technology plan | Phase 1 specifies Flask, psycopg2 and PostgreSQL. Phase 3 uses that same stack. |
+| ER design | Phase 1 describes three ER diagrams and nine entity types. Phase 2 implements ten tables because `GameGenre` is the many-to-many bridge; the Phase 3 manual explains the same mapping. |
+| Schema continuity | The Phase 3 dump contains all ten Phase 2 tables: `Game`, `Company`, `Genre`, `User`, `GameCompany`, `GameGenre`, `WatchlistEntry`, `Review`, `PriceSnapshot` and `GameUpdate`. |
+| Data continuity | Phase 2 records 5,000 games and the same Steam Dataset 2025 source used by the Phase 3 app and manual. |
+| CRUD continuity | Phase 2 demonstrates SELECT, INSERT, UPDATE and DELETE in SQL. Phase 3 exposes the same operations through the web application and screenshots. |
+| Phase 2 limits resolved | The Phase 3 scripts and database dump contain the case-insensitive email index, salted hashes for all ten demo accounts, three-letter currency checks, and the `v_latest_price` and `v_game_rating` views. |
+| Earlier video link | The Phase 1 YouTube link documents the Phase 1 presentation only. It does not satisfy the separate Phase 3 application demonstration requirement. |
+| Contribution reference | The Phase 2 report associates Shivansh Goyal with schema work, Divyanshu Tandon with data population, and Shivraj Jadeja with queries and CRUD. Dikshant Sharma's Phase 2 row is blank. This is useful context, but the team must confirm the Phase 3 roles and percentages. |
+
+No scope, schema, technology, or data-source contradiction was found between the three phases.
+
 ## Final actions before submission
 
 1. Add the four student IDs to `report/Group40.docx`.
