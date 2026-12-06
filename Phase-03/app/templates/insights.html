@@ -42,7 +42,7 @@
     </table>
   </div>
   {% else %}<p class="muted">No data.</p>{% endif %}
-  <details class="sql"><summary>SQL</summary><pre class="code">{{ sql }}</pre></details>
+  {% if showing_sql() %}<details class="sql"><summary>SQL</summary><pre class="code">{{ sql }}</pre></details>{% endif %}
 </section>
 {% endfor %}
 </div>

@@ -47,5 +47,5 @@
 {% endfor %}
 </div>
 
-<details class="sql"><summary>SQL behind this list</summary><pre class="code">{{ sql }}</pre></details>
+{% if showing_sql() %}<details class="sql"><summary>SQL behind this list</summary><pre class="code">{{ sql }}</pre></details>{% endif %}
 {% endblock %}

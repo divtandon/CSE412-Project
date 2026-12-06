@@ -38,6 +38,16 @@
     </form>
     <div class="nav-user">
       {% if g.user %}
+        {% if g.user.account_role == 'admin' %}
+        <form method="post" action="{{ url_for('toggle_sql') }}" class="sql-toggle-form">
+          <input type="hidden" name="csrf" value="{{ session.csrf }}">
+          <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+          <button class="sql-toggle sm{{ ' on' if showing_sql() }}" aria-pressed="{{ 'true' if showing_sql() else 'false' }}"
+                  title="Show the SQL each page and change sends to PostgreSQL">
+            <span class="switch" aria-hidden="true"></span>SQL
+          </button>
+        </form>
+        {% endif %}
         <a href="{{ url_for('account') }}" class="avatar" title="{{ g.user.name }} ({{ g.user.account_role }})" aria-label="Your account">{{ g.user.name[:1]|upper }}</a>
         <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ session.csrf }}"><button class="ghost sm">Log out</button></form>
       {% else %}
@@ -53,7 +63,7 @@
   <div class="flashes">
     {% for category, message in messages %}
       {% if category == 'sql' %}
-        <details class="sql" open><summary>SQL sent to PostgreSQL</summary><pre class="code">{{ message }}</pre></details>
+        {% if showing_sql() %}<details class="sql" open><summary>SQL sent to PostgreSQL</summary><pre class="code">{{ message }}</pre></details>{% endif %}
       {% else %}
         <div class="flash {{ category }}" role="{{ 'alert' if category == 'err' else 'status' }}">
           <span class="flash-icon" aria-hidden="true">{{ '✓' if category == 'ok' else '!' }}</span>

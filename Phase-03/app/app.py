@@ -108,7 +108,7 @@ def write(sql, params, message, show_sql=True):
         flash("Nothing changed: no matching row.", "err")
         return False
     flash(f"{message} ({rows_word(count)})", "ok")
-    if show_sql:
+    if show_sql and showing_sql():
         flash(sent[:900], "sql")  # flashes live in a ~4 KB cookie
     return True
 
@@ -273,6 +273,12 @@ def safe_next(target):
     if target and target.startswith("/") and not target.startswith("//") and "\\" not in target:
         return target
     return None
+
+
+@app.template_global()
+def showing_sql():
+    """Administrators can show the SQL behind each page and change (off by default)."""
+    return bool(g.get("user") and g.user["account_role"] == "admin" and session.get("show_sql"))
 
 
 def login_required(view):
@@ -579,6 +585,13 @@ def logout():
     return redirect(url_for("catalog"))
 
 
+@app.route("/admin/sql", methods=["POST"])
+@admin_required
+def toggle_sql():
+    session["show_sql"] = not session.get("show_sql")
+    return redirect(safe_next(request.form.get("next")) or url_for("catalog"))
+
+
 @app.route("/account")
 @login_required
 def account():
@@ -756,7 +769,8 @@ def delete_game(appid):
         return back_to_game(appid)
     also = ", ".join(f"{n} {t}" for t, n in removed.items() if n)
     flash(f"Game deleted ({rows_word(deleted)}){'; also removed ' + also + ' rows' if also else ''}", "ok")
-    flash(sent[0], "sql")
+    if showing_sql():
+        flash(sent[0], "sql")
     return redirect(url_for("catalog"))
 
 

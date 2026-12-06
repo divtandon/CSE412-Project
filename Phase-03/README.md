@@ -12,6 +12,7 @@ A Flask web application that uses the PostgreSQL database from Phase 02. The cat
 - Watchlist with notes and target prices; shows which games have reached the target
 - One review per user per game, with an average rating
 - Administrators can add, edit and delete games, add price observations and announcements, and remove reviews
+- Administrators can switch on an SQL panel (the **SQL** switch in the header) that shows the query behind each list and the statement sent for each change; it is off by default
 - Insights page with summary queries (release status, most recommended, genre, company, year, discount, rating)
 
 ## Structure

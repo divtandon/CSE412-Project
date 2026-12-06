@@ -87,7 +87,14 @@ def main():
 
         # administrator: insert, update, constraints
         post(admin, "/login", email="SHIVRAJ@example.com", password="demo-pass-1")
-        post(admin, "/admin/game/new", steam_appid=APPID, title="Self Check", critic_score="50")
+        # the SQL panels are an administrator-only option, off by default
+        assert b"SQL behind this list" not in admin.get("/").data
+        assert post(user, "/admin/sql").status_code == 403
+        assert b"SQL behind this list" not in user.get("/").data
+        post(admin, "/admin/sql", next="/")
+        assert b"SQL behind this list" in admin.get("/").data
+        r = post(admin, "/admin/game/new", steam_appid=APPID, title="Self Check", critic_score="50")
+        assert b"SQL sent to PostgreSQL" in r.data
         assert one("SELECT title FROM Game WHERE steam_appid = %s", (APPID,)) == "Self Check"
         r = post(admin, f"/admin/game/{APPID}/edit", title="Self Check 2", critic_score="150")
         assert b"database rejected" in r.data
