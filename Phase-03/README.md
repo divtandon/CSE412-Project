@@ -4,6 +4,8 @@ A Flask web application that uses the PostgreSQL database from Phase 02. The cat
 
 ![Home page with featured rows and the catalog](images/home.jpg)
 
+**Demo video:** https://youtu.be/SutHpF84i04 · **Manual:** [report/Group40.pdf](report/Group40.pdf)
+
 ## Screenshots
 
 | | |

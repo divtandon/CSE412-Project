@@ -32,7 +32,7 @@ Games Tracker is a web application backed by a PostgreSQL database. Users can se
 - Steam player reviews: the share of recent reviews that recommend each game, with the most helpful reviews
 - Forgiving search (case, accents, punctuation and small typos do not matter) with suggestions while you type
 - Database additions: `Store`, `SteamReviewSummary` and `SteamReview` tables, a self-referencing foreign key for replaced games, four views, the `pg_trgm` and `unaccent` extensions, and stricter constraints
-- Deliverables: [application manual](Phase-03/report/Group40.pdf), [database dump](Phase-03/database/gamestracker_dump.sql), [demo slides](Phase-03/report/Group40-Video-Presentation.pptx) and the demo video
+- Deliverables: [application manual](Phase-03/report/Group40.pdf), [database dump](Phase-03/database/gamestracker_dump.sql), [demo slides](Phase-03/report/Group40-Video-Presentation.pptx) and a [demo video](https://youtu.be/SutHpF84i04)
 
 ## Quick start
 
